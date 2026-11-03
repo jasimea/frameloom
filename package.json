@@ -1,0 +1,26 @@
+{
+  "name": "frameloom",
+  "private": true,
+  "packageManager": "pnpm@10.4.1",
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "pnpm -r test",
+    "e2e": "pnpm --filter web e2e"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "lightningcss",
+      "sharp",
+      "workerd",
+      "better-sqlite3"
+    ]
+  }
+}
