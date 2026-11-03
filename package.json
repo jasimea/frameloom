@@ -9,7 +9,8 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "test": "pnpm -r test",
-    "e2e": "pnpm --filter web e2e"
+    "e2e": "pnpm --filter web e2e",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.4"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ASPECTS, US, aspectOf, emptyProject, parseProject, sec } from './index'
+import { ASPECTS, aspectOf, emptyProject, parseProject, sec, US } from './index'
 
 describe('schema', () => {
   it('creates valid empty projects for every aspect', () => {
