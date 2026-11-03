@@ -6,10 +6,11 @@ import {
   maxIterations,
   toServerSentEventsResponse,
 } from '@tanstack/ai'
+import { openaiCompatibleText } from '@tanstack/ai-openai/compatible'
 import { createOpenRouterText } from '@tanstack/ai-openrouter'
 import { createFileRoute } from '@tanstack/react-router'
-import { ASSISTANT_MODELS, type AssistantModel, editorToolDefs, SYSTEM_PROMPT } from '@/features/assistant/tools'
-import { getAiSettings, mockAllowed, monthUsage, recordUsage } from '@/server/ai.server'
+import { editorToolDefs, type OpenRouterModel, SYSTEM_PROMPT } from '@/features/assistant/tools'
+import { availableModels, getAiSettings, mockAllowed, monthUsage, recordUsage } from '@/server/ai.server'
 import { HttpError, requireActor } from '@/server/guard'
 import { handle } from '@/server/http'
 
@@ -32,18 +33,28 @@ export const Route = createFileRoute('/api/ai/chat')({
             )
           }
 
-          const model = (
-            ASSISTANT_MODELS.some((m) => m.id === props.model) ? props.model : settings.assistantModel
-          ) as AssistantModel
+          const models = availableModels()
+          const model = props.model && models.some((m) => m.id === props.model) ? props.model : settings.assistantModel
           const useMock = !!props.mock && mockAllowed()
-          if (!useMock && !env.OPENROUTER_API_KEY) {
-            throw new HttpError(503, 'The AI assistant is not configured yet: add OPENROUTER_API_KEY to the server.')
+          const custom = model.startsWith('custom:')
+          if (!useMock && !models.length) {
+            throw new HttpError(
+              503,
+              'The AI assistant is not configured yet: add an AI provider (AI_BASE_URL or OPENROUTER_API_KEY) to the server.',
+            )
           }
           const origin = new URL(request.url).origin
-          const adapter = createOpenRouterText(model, useMock ? 'mock-key' : env.OPENROUTER_API_KEY, {
-            ...(useMock ? { serverURL: `${origin}/api/ai/mock/v1` } : {}),
-            httpReferer: env.APP_URL,
-          })
+          // Custom = any OpenAI-compatible server (self-hosted LLMs); otherwise OpenRouter.
+          const adapter = useMock
+            ? createOpenRouterText('anthropic/claude-sonnet-5.5', 'mock-key', { serverURL: `${origin}/api/ai/mock/v1` })
+            : custom
+              ? openaiCompatibleText(model.slice('custom:'.length), {
+                  name: 'custom',
+                  baseURL: env.AI_BASE_URL,
+                  apiKey: env.AI_API_KEY,
+                  api: 'chat-completions',
+                })
+              : createOpenRouterText(model as OpenRouterModel, env.OPENROUTER_API_KEY, { httpReferer: env.APP_URL })
 
           const usageMeter: ChatMiddleware = {
             name: 'usage-meter',

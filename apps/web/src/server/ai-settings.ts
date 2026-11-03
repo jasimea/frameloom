@@ -2,8 +2,7 @@ import { env } from 'cloudflare:workers'
 import { createServerFn } from '@tanstack/react-start'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { ASSISTANT_MODELS } from '@/features/assistant/tools'
-import { getAiSettings, monthUsage } from './ai.server'
+import { availableModels, getAiSettings, monthUsage } from './ai.server'
 import { createDb, schema } from './db'
 import { HttpError, requireActor } from './guard'
 
@@ -22,14 +21,15 @@ export const getAiOverview = createServerFn({ method: 'GET' }).handler(async () 
     monthlyLimitCents: settings.monthlyLimitCents,
     usage,
     canEdit: member?.role === 'owner' || member?.role === 'admin',
-    configured: !!env.OPENROUTER_API_KEY,
+    models: availableModels(),
+    configured: availableModels().length > 0,
   }
 })
 
 export const updateAiSettings = createServerFn({ method: 'POST' })
   .validator(
     z.object({
-      assistantModel: z.enum(ASSISTANT_MODELS.map((m) => m.id) as [string, ...string[]]),
+      assistantModel: z.string().min(1).max(200),
       monthlyLimitCents: z.number().int().min(0).max(1_000_000),
     }),
   )
@@ -43,9 +43,18 @@ export const updateAiSettings = createServerFn({ method: 'POST' })
       .get()
     if (member?.role !== 'owner' && member?.role !== 'admin')
       throw new HttpError(403, 'Only workspace admins can change AI settings')
+    if (!availableModels().some((m) => m.id === data.assistantModel))
+      throw new HttpError(400, 'That model is not available on this server')
     await db
       .insert(schema.aiSetting)
       .values({ workspaceId, ...data, updatedAt: new Date() })
       .onConflictDoUpdate({ target: schema.aiSetting.workspaceId, set: { ...data, updatedAt: new Date() } })
     return { ok: true }
   })
+
+/** Models the assistant can use, and the workspace default. */
+export const getAssistantModels = createServerFn({ method: 'GET' }).handler(async () => {
+  const { workspaceId } = await requireActor()
+  const settings = await getAiSettings(workspaceId)
+  return { models: availableModels(), defaultModel: settings.assistantModel }
+})

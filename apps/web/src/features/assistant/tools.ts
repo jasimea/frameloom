@@ -171,8 +171,15 @@ export const ASSISTANT_MODELS = [
   { id: 'anthropic/claude-opus-5.5', label: 'Claude Opus 5.5' },
   { id: 'anthropic/claude-haiku-5.5', label: 'Claude Haiku 5.5' },
 ] as const
-export type AssistantModel = (typeof ASSISTANT_MODELS)[number]['id']
+export type OpenRouterModel = (typeof ASSISTANT_MODELS)[number]['id']
+/** Any model id the server offers: an OpenRouter id, or `custom:<name>` for the OpenAI-compatible provider. */
+export type AssistantModel = string
 export const DEFAULT_ASSISTANT_MODEL: AssistantModel = 'anthropic/claude-sonnet-5.5'
+export interface ModelOption {
+  id: string
+  label: string
+  provider: 'custom' | 'openrouter'
+}
 
 export const SYSTEM_PROMPT = `You are Frameloom's editing assistant inside a browser video editor.
 You edit the user's open project by calling tools. Every tool call is an undoable step, so act directly instead of asking for confirmation, unless the request is ambiguous.

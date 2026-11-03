@@ -1,4 +1,5 @@
 import { createChatClientOptions, fetchServerSentEvents, type UIMessage, useChat } from '@tanstack/ai-react'
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowUp,
   Check,
@@ -17,8 +18,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useDoc, useEditor, useUI } from '@/features/editor/context'
 import { cn } from '@/lib/utils'
+import { getAssistantModels } from '@/server/ai-settings'
 import { createEditorTools, describeProject } from './client-tools'
-import { ASSISTANT_MODELS, type AssistantModel, DEFAULT_ASSISTANT_MODEL } from './tools'
+import { type AssistantModel, DEFAULT_ASSISTANT_MODEL } from './tools'
 
 const SUGGESTIONS = [
   'Cut the silences',
@@ -103,7 +105,14 @@ export function AssistantPanel() {
   const ed = useEditor()
   useDoc()
   const open = useUI((s) => s.assistantOpen)
-  const [model, setModel] = useState<AssistantModel>(DEFAULT_ASSISTANT_MODEL)
+  const { data: modelData } = useQuery({
+    queryKey: ['assistant-models'],
+    queryFn: () => getAssistantModels(),
+    staleTime: 60_000,
+  })
+  const [picked, setModel] = useState<AssistantModel | null>(null)
+  const model: AssistantModel = picked ?? modelData?.defaultModel ?? DEFAULT_ASSISTANT_MODEL
+  const modelOptions = modelData?.models ?? []
   const [input, setInput] = useState('')
   const scroller = useRef<HTMLDivElement>(null)
   /** History length before each assistant run, keyed by the user message that started it. */
@@ -352,7 +361,7 @@ export function AssistantPanel() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ASSISTANT_MODELS.map((m) => (
+                {modelOptions.map((m) => (
                   <SelectItem key={m.id} value={m.id}>
                     {m.label}
                   </SelectItem>

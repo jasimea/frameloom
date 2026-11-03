@@ -8,7 +8,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { ASSISTANT_MODELS } from '@/features/assistant/tools'
 import { getAiOverview, updateAiSettings } from '@/server/ai-settings'
 
 export function AiSettingsCard() {
@@ -42,7 +41,7 @@ export function AiSettingsCard() {
       <CardHeader>
         <CardTitle>AI and models</CardTitle>
         <CardDescription>
-          The assistant runs through OpenRouter. Captions and transcripts run on your device for free.
+          The assistant uses your configured model provider. Captions and transcripts run on your device for free.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6 pt-6">
@@ -50,12 +49,12 @@ export function AiSettingsCard() {
           {data.configured ? (
             <>
               <CheckCircle2 className="size-4 text-success" />
-              OpenRouter is connected.
+              Connected: {data.models.map((m) => m.label).join(', ')}.
             </>
           ) : (
             <>
               <AlertTriangle className="size-4 text-destructive" />
-              OpenRouter is not configured. Add OPENROUTER_API_KEY to the server to turn on the assistant.
+              No AI provider is configured. Add AI_BASE_URL (OpenAI-compatible) or OPENROUTER_API_KEY to the server.
             </>
           )}
         </div>
@@ -67,7 +66,7 @@ export function AiSettingsCard() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {ASSISTANT_MODELS.map((m) => (
+                {data.models.map((m) => (
                   <SelectItem key={m.id} value={m.id}>
                     {m.label}
                   </SelectItem>

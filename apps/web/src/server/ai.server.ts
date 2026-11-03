@@ -1,13 +1,27 @@
 import { env } from 'cloudflare:workers'
 import { and, eq, gte, sql } from 'drizzle-orm'
-import { DEFAULT_ASSISTANT_MODEL } from '@/features/assistant/tools'
+import { ASSISTANT_MODELS, type ModelOption } from '@/features/assistant/tools'
 import { createDb, schema } from './db'
 import { uid } from './util'
+
+/** Models this server can actually run: the OpenAI-compatible provider first, then OpenRouter. */
+export function availableModels(): ModelOption[] {
+  const out: ModelOption[] = []
+  if (env.AI_BASE_URL && env.AI_MODEL) {
+    out.push({ id: `custom:${env.AI_MODEL}`, label: env.AI_MODEL_LABEL || env.AI_MODEL, provider: 'custom' })
+  }
+  if (env.OPENROUTER_API_KEY) for (const m of ASSISTANT_MODELS) out.push({ ...m, provider: 'openrouter' })
+  return out
+}
 
 export async function getAiSettings(workspaceId: string) {
   const db = createDb(env.DB)
   const row = await db.select().from(schema.aiSetting).where(eq(schema.aiSetting.workspaceId, workspaceId)).get()
-  return row ?? { workspaceId, assistantModel: DEFAULT_ASSISTANT_MODEL, monthlyLimitCents: 5000, updatedAt: new Date() }
+  const models = availableModels()
+  const fallback = models[0]?.id ?? 'anthropic/claude-sonnet-5.5'
+  const base = row ?? { workspaceId, assistantModel: fallback, monthlyLimitCents: 5000, updatedAt: new Date() }
+  // A saved model that is no longer configured falls back to the first available one.
+  return models.some((m) => m.id === base.assistantModel) ? base : { ...base, assistantModel: fallback }
 }
 
 export function monthStart(now = new Date()) {

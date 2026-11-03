@@ -49,7 +49,8 @@
     "@tanstack/ai": "1.0.1",
     "@tanstack/ai-react": "1.0.1",
     "@tanstack/ai-client": "1.0.1",
-    "@tanstack/ai-openrouter": "1.0.1"
+    "@tanstack/ai-openrouter": "1.0.1",
+    "@tanstack/ai-openai": "1.0.1"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.67.0",

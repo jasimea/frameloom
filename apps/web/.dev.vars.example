@@ -3,3 +3,8 @@ OPENROUTER_API_KEY=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 ALLOW_AI_MOCK=
+# Optional OpenAI-compatible provider (self-hosted or other)
+AI_BASE_URL=
+AI_API_KEY=
+AI_MODEL=
+AI_MODEL_LABEL=

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
 import { open, signUp } from './helpers'
@@ -87,8 +88,18 @@ test.describe('assistant (mock model)', () => {
   })
 })
 
+const providerConfigured = (() => {
+  try {
+    return /^(AI_BASE_URL|OPENROUTER_API_KEY)=\S+/m.test(
+      readFileSync(join(import.meta.dirname, '../.dev.vars'), 'utf8'),
+    )
+  } catch {
+    return false
+  }
+})()
+
 test('assistant explains when no AI key is configured', async ({ page }) => {
-  test.skip(!!process.env.OPENROUTER_API_KEY, 'A real key is configured')
+  test.skip(providerConfigured, 'An AI provider is configured in .dev.vars')
   await editorWithClips(page)
   await ask(page, 'Add captions')
   await expect(page.getByTestId('assistant-error')).toContainText(/not configured|OPENROUTER_API_KEY/i, {
