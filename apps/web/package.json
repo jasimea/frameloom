@@ -45,7 +45,11 @@
     "immer": "11.2.9",
     "mediabunny": "1.65.1",
     "idb-keyval": "6.2.2",
-    "@huggingface/transformers": "4.3.2"
+    "@huggingface/transformers": "4.3.2",
+    "@tanstack/ai": "1.0.1",
+    "@tanstack/ai-react": "1.0.1",
+    "@tanstack/ai-client": "1.0.1",
+    "@tanstack/ai-openrouter": "1.0.1"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.67.0",

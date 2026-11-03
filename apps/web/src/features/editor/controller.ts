@@ -106,7 +106,7 @@ export class EditorController {
     thumbs: {},
     strips: {},
     peaks: {},
-    assistantOpen: false,
+    assistantOpen: true,
   }))
   player: Player | null = null
   private revision: number

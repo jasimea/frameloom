@@ -24,8 +24,10 @@ import { Route as AppAiDubRouteImport } from './routes/_app/ai/dub'
 import { Route as AppAiScriptRouteImport } from './routes/_app/ai/script'
 import { Route as AppAiShortsRouteImport } from './routes/_app/ai/shorts'
 import { Route as AppAiTranscriptRouteImport } from './routes/_app/ai/transcript'
+import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiMediaAssetIdRouteImport } from './routes/api/media/$assetId'
+import { Route as ApiAiMockV1ChatCompletionsRouteImport } from './routes/api/ai/mock/v1/chat/completions'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -101,6 +103,11 @@ const AppAiTranscriptRoute = AppAiTranscriptRouteImport.update({
   path: '/ai/transcript',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiAiChatRoute = ApiAiChatRouteImport.update({
+  id: '/api/ai/chat',
+  path: '/api/ai/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -111,6 +118,12 @@ const ApiMediaAssetIdRoute = ApiMediaAssetIdRouteImport.update({
   path: '/api/media/$assetId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAiMockV1ChatCompletionsRoute =
+  ApiAiMockV1ChatCompletionsRouteImport.update({
+    id: '/api/ai/mock/v1/chat/completions',
+    path: '/api/ai/mock/v1/chat/completions',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -127,8 +140,10 @@ export interface FileRoutesByFullPath {
   '/ai/script': typeof AppAiScriptRoute
   '/ai/shorts': typeof AppAiShortsRoute
   '/ai/transcript': typeof AppAiTranscriptRoute
+  '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
@@ -145,8 +160,10 @@ export interface FileRoutesByTo {
   '/ai/script': typeof AppAiScriptRoute
   '/ai/shorts': typeof AppAiShortsRoute
   '/ai/transcript': typeof AppAiTranscriptRoute
+  '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -165,8 +182,10 @@ export interface FileRoutesById {
   '/_app/ai/script': typeof AppAiScriptRoute
   '/_app/ai/shorts': typeof AppAiShortsRoute
   '/_app/ai/transcript': typeof AppAiTranscriptRoute
+  '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -185,8 +204,10 @@ export interface FileRouteTypes {
     | '/ai/script'
     | '/ai/shorts'
     | '/ai/transcript'
+    | '/api/ai/chat'
     | '/api/auth/$'
     | '/api/media/$assetId'
+    | '/api/ai/mock/v1/chat/completions'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
@@ -203,8 +224,10 @@ export interface FileRouteTypes {
     | '/ai/script'
     | '/ai/shorts'
     | '/ai/transcript'
+    | '/api/ai/chat'
     | '/api/auth/$'
     | '/api/media/$assetId'
+    | '/api/ai/mock/v1/chat/completions'
   id:
     | '__root__'
     | '/_app'
@@ -222,8 +245,10 @@ export interface FileRouteTypes {
     | '/_app/ai/script'
     | '/_app/ai/shorts'
     | '/_app/ai/transcript'
+    | '/api/ai/chat'
     | '/api/auth/$'
     | '/api/media/$assetId'
+    | '/api/ai/mock/v1/chat/completions'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -231,8 +256,10 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
   EditProjectIdRoute: typeof EditProjectIdRoute
+  ApiAiChatRoute: typeof ApiAiChatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiMediaAssetIdRoute: typeof ApiMediaAssetIdRoute
+  ApiAiMockV1ChatCompletionsRoute: typeof ApiAiMockV1ChatCompletionsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -342,6 +369,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAiTranscriptRouteImport
       parentRoute: typeof AppRoute
     }
+    '/api/ai/chat': {
+      id: '/api/ai/chat'
+      path: '/api/ai/chat'
+      fullPath: '/api/ai/chat'
+      preLoaderRoute: typeof ApiAiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -354,6 +388,13 @@ declare module '@tanstack/react-router' {
       path: '/api/media/$assetId'
       fullPath: '/api/media/$assetId'
       preLoaderRoute: typeof ApiMediaAssetIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ai/mock/v1/chat/completions': {
+      id: '/api/ai/mock/v1/chat/completions'
+      path: '/api/ai/mock/v1/chat/completions'
+      fullPath: '/api/ai/mock/v1/chat/completions'
+      preLoaderRoute: typeof ApiAiMockV1ChatCompletionsRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -394,8 +435,10 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
   EditProjectIdRoute: EditProjectIdRoute,
+  ApiAiChatRoute: ApiAiChatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiMediaAssetIdRoute: ApiMediaAssetIdRoute,
+  ApiAiMockV1ChatCompletionsRoute: ApiAiMockV1ChatCompletionsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

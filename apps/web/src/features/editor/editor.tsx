@@ -1,11 +1,12 @@
 import { useEffect } from 'react'
+import { AssistantPanel } from '@/features/assistant/assistant-panel'
 import { useEditor, useUI } from './context'
 import { ExportDialog, useExportDialog } from './export-dialog'
 import { EditorHeader } from './header'
 import { MobileBar } from './mobile-bar'
 import { LeftPanel } from './panels/left-panel'
 import { Preview } from './preview'
-import { AssistantRail, ToolRail } from './rail'
+import { ToolRail } from './rail'
 import { Timeline } from './timeline'
 import { TranscriptView } from './transcript-view'
 
@@ -91,7 +92,7 @@ export function Editor() {
             <MobileBar />
           </div>
         )}
-        <AssistantRail />
+        <AssistantPanel />
       </div>
       <ExportDialog {...exportDialog} />
     </div>

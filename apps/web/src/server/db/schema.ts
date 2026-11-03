@@ -167,3 +167,34 @@ export const asset = sqliteTable(
   },
   (t) => [index('asset_ws_idx').on(t.workspaceId), index('asset_project_idx').on(t.projectId)],
 )
+
+// ── AI settings & usage ──────────────────────────────────────────
+export const aiSetting = sqliteTable('ai_setting', {
+  workspaceId: text('workspace_id')
+    .primaryKey()
+    .references(() => organization.id, { onDelete: 'cascade' }),
+  assistantModel: text('assistant_model').notNull().default('anthropic/claude-sonnet-5.5'),
+  monthlyLimitCents: integer('monthly_limit_cents').notNull().default(5000),
+  updatedAt: ts('updated_at').notNull().default(now),
+})
+
+export const usageEvent = sqliteTable(
+  'usage_event',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    feature: text('feature').notNull(),
+    model: text('model').notNull(),
+    inputTokens: integer('input_tokens').notNull().default(0),
+    outputTokens: integer('output_tokens').notNull().default(0),
+    /** Millionths of a dollar, as reported by the provider (0 if unknown). */
+    costMicros: integer('cost_micros').notNull().default(0),
+    createdAt: ts('created_at').notNull().default(now),
+  },
+  (t) => [index('usage_ws_created_idx').on(t.workspaceId, t.createdAt)],
+)

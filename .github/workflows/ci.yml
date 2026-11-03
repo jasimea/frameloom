@@ -32,6 +32,7 @@ jobs:
           echo "GOOGLE_CLIENT_ID=" >> .dev.vars
           echo "GOOGLE_CLIENT_SECRET=" >> .dev.vars
           echo "OPENROUTER_API_KEY=" >> .dev.vars
+          echo "ALLOW_AI_MOCK=1" >> .dev.vars
       - run: pnpm --filter web exec playwright install --with-deps chromium
       - run: pnpm e2e
         env:

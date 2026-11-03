@@ -1,0 +1,51 @@
+import { env } from 'cloudflare:workers'
+import { and, eq, gte, sql } from 'drizzle-orm'
+import { DEFAULT_ASSISTANT_MODEL } from '@/features/assistant/tools'
+import { createDb, schema } from './db'
+import { uid } from './util'
+
+export async function getAiSettings(workspaceId: string) {
+  const db = createDb(env.DB)
+  const row = await db.select().from(schema.aiSetting).where(eq(schema.aiSetting.workspaceId, workspaceId)).get()
+  return row ?? { workspaceId, assistantModel: DEFAULT_ASSISTANT_MODEL, monthlyLimitCents: 5000, updatedAt: new Date() }
+}
+
+export function monthStart(now = new Date()) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+}
+
+export async function monthUsage(workspaceId: string) {
+  const db = createDb(env.DB)
+  const row = await db
+    .select({
+      cost: sql<number>`coalesce(sum(${schema.usageEvent.costMicros}), 0)`,
+      input: sql<number>`coalesce(sum(${schema.usageEvent.inputTokens}), 0)`,
+      output: sql<number>`coalesce(sum(${schema.usageEvent.outputTokens}), 0)`,
+      requests: sql<number>`count(*)`,
+    })
+    .from(schema.usageEvent)
+    .where(and(eq(schema.usageEvent.workspaceId, workspaceId), gte(schema.usageEvent.createdAt, monthStart())))
+    .get()
+  return {
+    costMicros: Number(row?.cost ?? 0),
+    inputTokens: Number(row?.input ?? 0),
+    outputTokens: Number(row?.output ?? 0),
+    requests: Number(row?.requests ?? 0),
+  }
+}
+
+export async function recordUsage(e: {
+  workspaceId: string
+  userId: string
+  feature: string
+  model: string
+  inputTokens: number
+  outputTokens: number
+  costMicros: number
+}) {
+  await createDb(env.DB)
+    .insert(schema.usageEvent)
+    .values({ id: uid(), ...e })
+}
+
+export const mockAllowed = () => env.ALLOW_AI_MOCK === '1'

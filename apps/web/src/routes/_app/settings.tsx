@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { AiSettingsCard } from '@/features/settings/ai-settings-card'
 import { authClient } from '@/lib/auth-client'
 import { type ThemeMode, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
@@ -39,7 +40,7 @@ function Settings() {
 
   return (
     <Page className="max-w-3xl">
-      <PageHeader title="Settings" description="Your profile and how Frameloom looks." />
+      <PageHeader title="Settings" description="Your profile, how Frameloom looks, and AI settings." />
 
       <Card>
         <form onSubmit={saveProfile}>
@@ -87,6 +88,7 @@ function Settings() {
           ))}
         </CardContent>
       </Card>
+      <AiSettingsCard />
     </Page>
   )
 }

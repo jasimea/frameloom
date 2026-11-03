@@ -1,15 +1,4 @@
-import {
-  Blend,
-  Captions,
-  Clapperboard,
-  Columns2,
-  Music,
-  PanelRightOpen,
-  Smile,
-  Sparkles,
-  Type,
-  Wand2,
-} from 'lucide-react'
+import { Blend, Captions, Clapperboard, Columns2, Music, Smile, Type, Wand2 } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useEditor, useUI } from './context'
@@ -64,31 +53,5 @@ export function ToolRail() {
         )
       })}
     </nav>
-  )
-}
-
-/** The assistant panel arrives in phase 3; this is its collapsed state. */
-export function AssistantRail() {
-  return (
-    <aside
-      aria-label="AI assistant, collapsed"
-      className="hidden w-14 shrink-0 flex-col items-center gap-3 border-l py-3 lg:flex"
-    >
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            className="grid size-10 place-items-center rounded-lg border border-ai/30 bg-ai/10 text-ai"
-            aria-label="Assistant (coming in phase 3)"
-          >
-            <Sparkles className="size-5" />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="left">The AI assistant arrives in phase 3</TooltipContent>
-      </Tooltip>
-      <span className="text-xs font-medium text-ai-text [writing-mode:vertical-rl] rotate-180">Assistant</span>
-      <div className="flex-1" />
-      <PanelRightOpen className="size-4 text-muted-foreground" />
-    </aside>
   )
 }
