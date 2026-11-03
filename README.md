@@ -11,8 +11,8 @@ AI-first video editor for the browser. Edit video by talking to it.
 | Phase | Scope | Status |
 |---|---|---|
 | 0 | Foundations: monorepo, design system, auth, workspaces, app shell, CI | ✅ Done |
-| 1 | Editor core: import, timeline, playback, export | ⏳ Next |
-| 2 | Captions and transcript editing | |
+| 1 | Editor core: import, timeline, playback, export | ✅ Done |
+| 2 | Captions and transcript editing | ⏳ Next |
 | 3 | AI assistant | |
 | 4 | Creative panels and effects | |
 | 5 | Workspace and assets | |
@@ -37,6 +37,7 @@ pnpm dev                                           # http://localhost:3000
 pnpm lint && pnpm typecheck && pnpm test           # lint, types, unit tests
 pnpm --filter web exec playwright install chromium # once
 pnpm e2e                                           # end-to-end (desktop + mobile)
+node apps/web/scripts/make-fixtures.mjs            # regenerate test media (Chromium, no ffmpeg)
 ```
 
 ## Deploy (Cloudflare)
@@ -59,5 +60,6 @@ apps/web            TanStack Start app (routes, UI, server functions)
   src/components    app components + shadcn/ui
   drizzle           D1 migrations
   e2e               Playwright tests
-packages/*          shared packages (schema, engine, media) from phase 1
+packages/schema     project document schema (zod), time in µs
+packages/engine     timeline commands, undo/redo, renderer; browser/ = decode, playback, export (Mediabunny)
 ```

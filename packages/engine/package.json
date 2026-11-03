@@ -1,0 +1,22 @@
+{
+  "name": "@frameloom/engine",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/browser/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@frameloom/schema": "workspace:*",
+    "immer": "11.2.9",
+    "mediabunny": "1.65.1"
+  },
+  "devDependencies": {
+    "typescript": "6.0.2",
+    "vitest": "5.1.0"
+  }
+}

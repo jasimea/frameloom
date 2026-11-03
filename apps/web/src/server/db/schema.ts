@@ -111,3 +111,59 @@ export const invitation = sqliteTable(
   },
   (t) => [index('invitation_org_idx').on(t.organizationId)],
 )
+
+// ── Projects & media ─────────────────────────────────────────────
+export const project = sqliteTable(
+  'project',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    fps: integer('fps').notNull(),
+    durationUs: integer('duration_us').notNull().default(0),
+    /** Small JPEG data URL for cards. */
+    thumbnail: text('thumbnail'),
+    revision: integer('revision').notNull().default(0),
+    status: text('status').notNull().default('draft'),
+    createdAt: ts('created_at').notNull().default(now),
+    updatedAt: ts('updated_at').notNull().default(now),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('project_ws_updated_idx').on(t.workspaceId, t.updatedAt)],
+)
+
+export const asset = sqliteTable(
+  'asset',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    projectId: text('project_id').references(() => project.id, { onDelete: 'set null' }),
+    uploaderId: text('uploader_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    name: text('name').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    durationUs: integer('duration_us').notNull().default(0),
+    width: integer('width').notNull().default(0),
+    height: integer('height').notNull().default(0),
+    hasAudio: integer('has_audio', { mode: 'boolean' }).notNull().default(false),
+    hasVideo: integer('has_video', { mode: 'boolean' }).notNull().default(false),
+    r2Key: text('r2_key').notNull(),
+    uploadId: text('upload_id'),
+    status: text('status').notNull().default('uploading'),
+    thumbnail: text('thumbnail'),
+    createdAt: ts('created_at').notNull().default(now),
+  },
+  (t) => [index('asset_ws_idx').on(t.workspaceId), index('asset_project_idx').on(t.projectId)],
+)

@@ -1,0 +1,144 @@
+import { formatTime } from '@frameloom/engine'
+import { AlertTriangle, Music, Plus, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+import { cn } from '@/lib/utils'
+import { useDoc, useEditor, useUI } from '../context'
+
+export function MediaPanel({ kind }: { kind: 'visual' | 'audio' }) {
+  const ed = useEditor()
+  const { doc } = useDoc()
+  const thumbs = useUI((s) => s.thumbs)
+  const uploads = useUI((s) => s.uploads)
+  const input = useRef<HTMLInputElement>(null)
+  const [drag, setDrag] = useState(false)
+
+  const assets = Object.values(doc.assets).filter((a) => (kind === 'audio' ? a.kind === 'audio' : a.kind !== 'audio'))
+  const failed = Object.values(uploads).filter((u) => u.status === 'error')
+  const pending = Object.values(uploads).filter((u) => u.status === 'probing')
+  const used = new Set(doc.tracks.flatMap((t) => t.clips.map((c) => (c.type === 'media' ? c.assetId : ''))))
+
+  async function onFiles(list: FileList | null) {
+    if (!list?.length) return
+    const ids = await ed.importFiles([...list])
+    if (ids.length) toast.success(`Imported ${ids.length} file${ids.length > 1 ? 's' : ''}`)
+  }
+
+  return (
+    <section
+      aria-label={kind === 'audio' ? 'Audio library' : 'Media library'}
+      className={cn(
+        'flex flex-1 flex-col gap-4 p-4',
+        drag && 'bg-primary/5 outline-2 -outline-offset-4 outline-dashed outline-primary/50',
+      )}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDrag(true)
+      }}
+      onDragLeave={() => setDrag(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDrag(false)
+        void onFiles(e.dataTransfer.files)
+      }}
+    >
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-semibold">{kind === 'audio' ? 'Audio' : 'Media'}</h2>
+        <Button size="xs" variant="secondary" onClick={() => input.current?.click()}>
+          <Upload />
+          Import
+        </Button>
+        <input
+          ref={input}
+          type="file"
+          multiple
+          hidden
+          data-testid={kind === 'audio' ? 'audio-input' : 'media-input'}
+          accept={kind === 'audio' ? 'audio/*' : 'video/*,image/*,audio/*'}
+          onChange={(e) => {
+            void onFiles(e.target.files)
+            e.target.value = ''
+          }}
+        />
+      </div>
+
+      {!assets.length && !pending.length && (
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground hover:bg-accent/40"
+        >
+          <Upload className="size-5" />
+          <span className="font-medium text-foreground">Drop files here or click to import</span>
+          <span>{kind === 'audio' ? 'MP3, M4A, WAV, OGG' : 'MP4, MOV (H.264), WebM, JPG, PNG'}</span>
+        </button>
+      )}
+
+      {failed.map((u) => (
+        <div
+          key={u.assetId}
+          role="alert"
+          className="flex items-start gap-2 rounded-md border border-destructive/40 p-2 text-xs text-destructive"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            <b className="font-medium">{u.name}</b>: {u.error}
+          </span>
+        </div>
+      ))}
+
+      <div className={cn('grid gap-3', kind === 'audio' ? 'grid-cols-1' : 'grid-cols-2')} data-testid="asset-grid">
+        {pending.map((u) => (
+          <div
+            key={u.assetId}
+            className="flex h-[76px] items-center justify-center rounded-lg border text-xs text-muted-foreground"
+          >
+            Reading {u.name}…
+          </div>
+        ))}
+        {assets.map((a) => {
+          const up = uploads[a.id]
+          return (
+            <div key={a.id} className="group flex flex-col gap-1.5" data-testid="asset-card">
+              <button
+                type="button"
+                onClick={() => ed.addToTimeline(a.id)}
+                aria-label={`Add ${a.name} to timeline`}
+                className={cn(
+                  'relative overflow-hidden rounded-lg border bg-muted text-left',
+                  kind === 'audio' ? 'flex h-12 items-center gap-3 px-3' : 'h-[76px]',
+                )}
+              >
+                {kind === 'audio' ? (
+                  <>
+                    <Music className="size-4 text-track-music" />
+                    <span className="truncate text-sm">{a.name}</span>
+                  </>
+                ) : (
+                  thumbs[a.id] && <img src={thumbs[a.id]} alt="" className="size-full object-cover" />
+                )}
+                <span className="absolute right-1.5 bottom-1.5 rounded bg-black/65 px-1 font-mono text-[10px] text-white">
+                  {a.kind === 'image' ? 'IMG' : formatTime(a.duration)}
+                </span>
+                {used.has(a.id) && kind !== 'audio' && (
+                  <span className="absolute top-1.5 left-1.5 rounded bg-black/65 px-1 text-[10px] text-white">
+                    In timeline
+                  </span>
+                )}
+                <span className="absolute inset-0 hidden items-center justify-center bg-black/40 group-hover:flex">
+                  <Plus className="size-5 text-white" />
+                </span>
+              </button>
+              {kind !== 'audio' && <span className="truncate text-xs text-sidebar-foreground">{a.name}</span>}
+              {up && up.status === 'uploading' && (
+                <Progress value={up.progress * 100} className="h-1" aria-label={`Uploading ${a.name}`} />
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}

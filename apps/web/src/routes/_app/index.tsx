@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowRight, Captions, Clock, Languages, Paperclip, Plus, Scissors, Smartphone, Type } from 'lucide-react'
 import { useState } from 'react'
@@ -6,7 +7,9 @@ import { Page } from '@/components/app/page'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
+import { ProjectCard } from '@/features/projects/project-card'
 import { cn } from '@/lib/utils'
+import { listProjects } from '@/server/projects'
 
 export const Route = createFileRoute('/_app/')({
   component: Home,
@@ -103,10 +106,31 @@ function Home() {
         </div>
       </section>
 
-      <section className="flex flex-col gap-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-xl font-semibold tracking-tight">Recent projects</h2>
+      <RecentProjects />
+    </Page>
+  )
+}
+
+function RecentProjects() {
+  const { data } = useQuery({ queryKey: ['projects'], queryFn: () => listProjects() })
+  const recent = (data ?? []).slice(0, 4)
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-semibold tracking-tight">Recent projects</h2>
+        {recent.length > 0 && (
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/projects">View all</Link>
+          </Button>
+        )}
+      </div>
+      {recent.length ? (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {recent.map((p) => (
+            <ProjectCard key={p.id} p={p} />
+          ))}
         </div>
+      ) : (
         <div
           className="grid place-items-center gap-3 rounded-xl border border-dashed p-10 text-center"
           data-testid="empty-projects"
@@ -122,7 +146,7 @@ function Home() {
             </Link>
           </Button>
         </div>
-      </section>
-    </Page>
+      )}
+    </section>
   )
 }

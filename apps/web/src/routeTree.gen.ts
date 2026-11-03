@@ -19,11 +19,13 @@ import { Route as AppProjectsRouteImport } from './routes/_app/projects'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSharedRouteImport } from './routes/_app/shared'
 import { Route as AppTemplatesRouteImport } from './routes/_app/templates'
+import { Route as EditProjectIdRouteImport } from './routes/edit.$projectId'
 import { Route as AppAiDubRouteImport } from './routes/_app/ai/dub'
 import { Route as AppAiScriptRouteImport } from './routes/_app/ai/script'
 import { Route as AppAiShortsRouteImport } from './routes/_app/ai/shorts'
 import { Route as AppAiTranscriptRouteImport } from './routes/_app/ai/transcript'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiMediaAssetIdRouteImport } from './routes/api/media/$assetId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -74,6 +76,11 @@ const AppTemplatesRoute = AppTemplatesRouteImport.update({
   path: '/templates',
   getParentRoute: () => AppRoute,
 } as any)
+const EditProjectIdRoute = EditProjectIdRouteImport.update({
+  id: '/edit/$projectId',
+  path: '/edit/$projectId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAiDubRoute = AppAiDubRouteImport.update({
   id: '/ai/dub',
   path: '/ai/dub',
@@ -99,6 +106,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMediaAssetIdRoute = ApiMediaAssetIdRouteImport.update({
+  id: '/api/media/$assetId',
+  path: '/api/media/$assetId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -110,11 +122,13 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRoute
   '/shared': typeof AppSharedRoute
   '/templates': typeof AppTemplatesRoute
+  '/edit/$projectId': typeof EditProjectIdRoute
   '/ai/dub': typeof AppAiDubRoute
   '/ai/script': typeof AppAiScriptRoute
   '/ai/shorts': typeof AppAiShortsRoute
   '/ai/transcript': typeof AppAiTranscriptRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/media/$assetId': typeof ApiMediaAssetIdRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
@@ -125,12 +139,14 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsRoute
   '/shared': typeof AppSharedRoute
   '/templates': typeof AppTemplatesRoute
+  '/edit/$projectId': typeof EditProjectIdRoute
   '/': typeof AppIndexRoute
   '/ai/dub': typeof AppAiDubRoute
   '/ai/script': typeof AppAiScriptRoute
   '/ai/shorts': typeof AppAiShortsRoute
   '/ai/transcript': typeof AppAiTranscriptRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/media/$assetId': typeof ApiMediaAssetIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -143,12 +159,14 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRoute
   '/_app/shared': typeof AppSharedRoute
   '/_app/templates': typeof AppTemplatesRoute
+  '/edit/$projectId': typeof EditProjectIdRoute
   '/_app/': typeof AppIndexRoute
   '/_app/ai/dub': typeof AppAiDubRoute
   '/_app/ai/script': typeof AppAiScriptRoute
   '/_app/ai/shorts': typeof AppAiShortsRoute
   '/_app/ai/transcript': typeof AppAiTranscriptRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/media/$assetId': typeof ApiMediaAssetIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -162,11 +180,13 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shared'
     | '/templates'
+    | '/edit/$projectId'
     | '/ai/dub'
     | '/ai/script'
     | '/ai/shorts'
     | '/ai/transcript'
     | '/api/auth/$'
+    | '/api/media/$assetId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
@@ -177,12 +197,14 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shared'
     | '/templates'
+    | '/edit/$projectId'
     | '/'
     | '/ai/dub'
     | '/ai/script'
     | '/ai/shorts'
     | '/ai/transcript'
     | '/api/auth/$'
+    | '/api/media/$assetId'
   id:
     | '__root__'
     | '/_app'
@@ -194,19 +216,23 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/_app/shared'
     | '/_app/templates'
+    | '/edit/$projectId'
     | '/_app/'
     | '/_app/ai/dub'
     | '/_app/ai/script'
     | '/_app/ai/shorts'
     | '/_app/ai/transcript'
     | '/api/auth/$'
+    | '/api/media/$assetId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
+  EditProjectIdRoute: typeof EditProjectIdRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiMediaAssetIdRoute: typeof ApiMediaAssetIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -281,6 +307,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTemplatesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/edit/$projectId': {
+      id: '/edit/$projectId'
+      path: '/edit/$projectId'
+      fullPath: '/edit/$projectId'
+      preLoaderRoute: typeof EditProjectIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/ai/dub': {
       id: '/_app/ai/dub'
       path: '/ai/dub'
@@ -314,6 +347,13 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/media/$assetId': {
+      id: '/api/media/$assetId'
+      path: '/api/media/$assetId'
+      fullPath: '/api/media/$assetId'
+      preLoaderRoute: typeof ApiMediaAssetIdRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -353,7 +393,9 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
+  EditProjectIdRoute: EditProjectIdRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiMediaAssetIdRoute: ApiMediaAssetIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
