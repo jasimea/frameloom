@@ -178,7 +178,9 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
       after(async () => {
         if (ed.untranscribed().length) await ed.generateCaptions({ language: null, model: 'base', captions: false })
         const r = ed.removeFillers()
-        return r.count ? ok(`Removed ${r.count} filler words (−${s(r.removed)}s)`) : ok('No filler words found')
+        return r.count
+          ? ok(`Removed ${r.count} filler word${r.count === 1 ? '' : 's'} (−${s(r.removed)}s)`)
+          : ok('No filler words found')
       }),
     ),
     addCaptionsDef.client(

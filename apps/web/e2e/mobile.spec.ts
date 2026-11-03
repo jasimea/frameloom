@@ -21,4 +21,10 @@ test('mobile: create a project and add media from the phone toolbar', async ({ p
   await page.getByRole('button', { name: 'Add media' }).click()
   await (await chooser).setFiles(join(import.meta.dirname, 'fixtures', 'clip-a.mp4'))
   await expect(page.getByTestId('track-video').getByTestId('clip')).toHaveCount(1, { timeout: 20_000 })
+
+  // The phone toolbar switches to the transcript view and back, keeping the preview visible.
+  await page.getByRole('button', { name: 'Switch to transcript' }).click()
+  await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible()
+  await page.getByRole('button', { name: 'Switch to timeline' }).click()
+  await expect(page.getByTestId('track-video')).toBeVisible()
 })

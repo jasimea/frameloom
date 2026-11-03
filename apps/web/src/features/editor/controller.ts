@@ -166,6 +166,16 @@ export class EditorController {
         } catch {}
       })()
     }
+    if (a.kind === 'video' && !s.thumbs[a.id]) {
+      // Import-time thumbnails live only in memory; rebuild one from the first frame after a reload.
+      void (async () => {
+        try {
+          const still = await filmstrip(await this.resolve(a.id), 1, 180)
+          if (still && !this.ui.getState().thumbs[a.id])
+            this.ui.setState((u) => ({ thumbs: { ...u.thumbs, [a.id]: URL.createObjectURL(still) } }))
+        } catch {}
+      })()
+    }
     if (a.kind === 'image' && !s.thumbs[a.id]) {
       const src = await this.resolve(a.id)
       const url = typeof src === 'string' ? src : URL.createObjectURL(src)
@@ -404,7 +414,10 @@ export class EditorController {
   removeFillers() {
     const words = this.words()
     const ids = [...findFillers(words)]
-    return { count: ids.length, removed: ids.length ? this.deleteWords(ids, `Remove ${ids.length} filler words`) : 0 }
+    return {
+      count: ids.length,
+      removed: ids.length ? this.deleteWords(ids, `Remove ${ids.length} filler word${ids.length === 1 ? '' : 's'}`) : 0,
+    }
   }
 
   shortenPauses() {

@@ -79,11 +79,13 @@ export function Editor() {
         <ToolRail />
         <LeftPanel />
         {view === 'transcript' ? (
-          <div className="flex min-w-0 flex-1">
-            <TranscriptView />
-            <aside className="hidden w-[420px] shrink-0 flex-col border-l lg:flex">
+          <div className="flex min-w-0 flex-1 flex-col lg:flex-row">
+            {/* Below lg the preview sits above the transcript so phones keep a picture. */}
+            <aside className="flex h-[42%] shrink-0 flex-col border-b lg:order-last lg:h-auto lg:w-[420px] lg:border-b-0 lg:border-l">
               <Preview />
             </aside>
+            <TranscriptView />
+            <MobileBar />
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 flex-col">
