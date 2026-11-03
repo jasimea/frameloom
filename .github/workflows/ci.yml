@@ -35,7 +35,7 @@ jobs:
       - run: pnpm --filter web exec playwright install --with-deps chromium
       - run: pnpm e2e
         env:
-          CI: 'true'
+          CI: "true"
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
