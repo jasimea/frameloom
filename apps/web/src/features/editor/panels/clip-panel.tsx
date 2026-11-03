@@ -1,4 +1,4 @@
-import { findClip, formatTime, setSpeed, updateClip } from '@frameloom/engine'
+import { findClip, formatTime, setCaptionText, setSpeed, updateClip } from '@frameloom/engine'
 import { type Clip, US } from '@frameloom/schema'
 import { AlignCenter, AlignLeft, AlignRight, Copy, RotateCcw, Scissors, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -99,7 +99,9 @@ export function ClipPanel() {
     <div className="flex flex-col gap-6 p-4" data-testid="clip-panel">
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-medium">{clip.type === 'text' ? 'Text' : asset?.name}</span>
+          <span className="truncate text-sm font-medium">
+            {clip.type === 'text' ? 'Text' : clip.type === 'caption' ? 'Caption' : asset?.name}
+          </span>
           <span className="text-xs text-muted-foreground">
             {formatTime(clip.start, true)} – {formatTime(clip.start + clip.duration, true)}
           </span>
@@ -125,6 +127,7 @@ export function ClipPanel() {
       </div>
 
       {clip.type === 'text' && <TextFields clip={clip} preview={preview} commit={commit} />}
+      {clip.type === 'caption' && <CaptionFields clip={clip} />}
 
       <Separator />
       <Section title="Transform">
@@ -293,6 +296,35 @@ function FadeFields({
         onCommit={(v) => commit('Fade out', { fadeOut: Math.round((v / 10) * US) })}
       />
     </Section>
+  )
+}
+
+function CaptionFields({ clip }: { clip: Extract<Clip, { type: 'caption' }> }) {
+  const ed = useEditor()
+  const current = clip.words.map((w) => w.text).join(' ')
+  const [text, setText] = useState(current)
+  useEffect(() => setText(current), [current])
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor="caption-text">Caption text</Label>
+      <Textarea
+        id="caption-text"
+        rows={2}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() =>
+          text.trim() && text !== current && ed.history.apply('Edit caption', (d) => setCaptionText(d, clip.id, text))
+        }
+      />
+      <Button
+        variant="link"
+        size="sm"
+        className="self-start px-0"
+        onClick={() => ed.ui.setState({ panel: 'captions' })}
+      >
+        Change style for all captions
+      </Button>
+    </div>
   )
 }
 

@@ -6,6 +6,7 @@ import { LogoMark } from '@/components/app/logo'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 import { useDoc, useEditor, useUI } from './context'
 
 function SaveBadge() {
@@ -54,6 +55,37 @@ function ProjectName() {
   )
 }
 
+function ViewTabs() {
+  const ed = useEditor()
+  const view = useUI((s) => s.view)
+  return (
+    <div
+      role="tablist"
+      aria-label="Editing view"
+      className="ml-2 hidden h-8 items-center rounded-lg border bg-muted p-[3px] sm:flex"
+    >
+      {(['timeline', 'transcript'] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          role="tab"
+          aria-selected={view === v}
+          onClick={() => {
+            ed.player?.pause()
+            ed.ui.setState({ view: v })
+          }}
+          className={cn(
+            'h-[26px] rounded-md px-3 text-[13px] font-medium capitalize text-muted-foreground',
+            view === v && 'bg-background text-foreground shadow-sm',
+          )}
+        >
+          {v}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function EditorHeader({ onExport }: { onExport: () => void }) {
   const ed = useEditor()
   const { canUndo, canRedo, undoLabel, redoLabel } = useDoc()
@@ -73,6 +105,7 @@ export function EditorHeader({ onExport }: { onExport: () => void }) {
       </nav>
       <ProjectName />
       <SaveBadge />
+      <ViewTabs />
       <div className="ml-1 flex items-center">
         <Tooltip>
           <TooltipTrigger asChild>

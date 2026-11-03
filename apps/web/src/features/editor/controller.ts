@@ -1,8 +1,27 @@
 import * as cmd from '@frameloom/engine'
-import { findClip, History, newId, projectDuration, renderFrame, sourceTimeAt, visualClipsAt } from '@frameloom/engine'
+import {
+  buildCaptions,
+  clipEnd,
+  cutRanges,
+  detectSilences,
+  findClip,
+  findFillers,
+  findPauses,
+  History,
+  newId,
+  projectDuration,
+  rangesForWords,
+  renderFrame,
+  setCaptionStyle,
+  sourceTimeAt,
+  speechClips,
+  timelineWords,
+  visualClipsAt,
+} from '@frameloom/engine'
 import {
   assetFromProbe,
   computePeaks,
+  extractMono,
   FrameStore,
   filmstrip,
   Player,
@@ -10,9 +29,10 @@ import {
   probeFile,
   type SourceRef,
 } from '@frameloom/engine/browser'
-import type { Asset, Project } from '@frameloom/schema'
+import type { Asset, CaptionStyle, Project, Transcript } from '@frameloom/schema'
 import { del as idbDel, get as idbGet, set as idbSet } from 'idb-keyval'
 import { createStore } from 'zustand/vanilla'
+import { getTranscriber, type ModelKey, type TranscribeProgress } from '@/features/captions/transcriber'
 import { createAssetUpload } from '@/server/assets'
 import { saveProject } from '@/server/projects'
 
@@ -26,6 +46,13 @@ export interface UploadState {
   error?: string
 }
 
+export interface CaptionJob {
+  status: 'idle' | 'running' | 'done' | 'error'
+  stage?: TranscribeProgress['stage']
+  progress: number
+  message?: string
+}
+
 export interface EditorUI {
   time: number
   playing: boolean
@@ -34,7 +61,9 @@ export interface EditorUI {
   zoom: number
   snap: boolean
   safeZones: boolean
-  panel: 'media' | 'audio' | 'text' | 'clip'
+  panel: 'media' | 'audio' | 'text' | 'captions' | 'clip'
+  view: 'timeline' | 'transcript'
+  captionJob: CaptionJob
   save: SaveState
   uploads: Record<string, UploadState>
   thumbs: Record<string, string>
@@ -70,6 +99,8 @@ export class EditorController {
     snap: true,
     safeZones: true,
     panel: 'media',
+    view: 'timeline',
+    captionJob: { status: 'idle', progress: 0 },
     save: 'saved',
     uploads: {},
     thumbs: {},
@@ -291,6 +322,139 @@ export class EditorController {
     const l = this.history.redo()
     void this.player?.renderExact()
     return l
+  }
+
+  // ── Captions & transcript ───────────────────────────────────────
+  /** Assets on the timeline with audio that still need a transcript. */
+  untranscribed() {
+    const ids = new Set<string>()
+    for (const t of this.doc.tracks) {
+      if (t.kind !== 'video' && t.kind !== 'audio' && t.kind !== 'overlay') continue
+      for (const c of t.clips) {
+        if (c.type !== 'media' || c.muted) continue
+        const a = this.doc.assets[c.assetId]
+        if (a?.hasAudio && !this.doc.transcripts[a.id]) ids.add(a.id)
+      }
+    }
+    return [...ids]
+  }
+
+  /** Transcribe what's missing (on device) and rebuild captions in one undoable step. */
+  async generateCaptions(opts: { language: string | null; model: ModelKey; captions?: boolean }) {
+    const job = (patch: Partial<CaptionJob>) => this.ui.setState((u) => ({ captionJob: { ...u.captionJob, ...patch } }))
+    const todo = this.untranscribed()
+    const hasSpeech = this.doc.tracks.some((t) =>
+      t.clips.some((c) => c.type === 'media' && this.doc.assets[c.assetId]?.hasAudio),
+    )
+    if (!hasSpeech) {
+      job({ status: 'error', message: 'Add a video or audio clip with speech first.', progress: 0 })
+      return 0
+    }
+    job({ status: 'running', progress: 0, stage: 'audio', message: undefined })
+    const results: Record<string, Transcript> = {}
+    try {
+      const tr = getTranscriber()
+      for (const [i, id] of todo.entries()) {
+        results[id] = await tr.transcribe(await this.resolve(id), {
+          language: opts.language,
+          model: opts.model,
+          onProgress: (p) => job({ stage: p.stage, progress: (i + p.progress) / todo.length }),
+        })
+      }
+    } catch (e) {
+      job({ status: 'error', message: e instanceof Error ? e.message : 'Transcription failed' })
+      return 0
+    }
+    const withCaptions = opts.captions !== false
+    const n = this.history.apply(withCaptions ? 'Generate captions' : 'Transcribe', (d) => {
+      for (const [id, t] of Object.entries(results)) d.transcripts[id] = t
+      return withCaptions ? buildCaptions(d) : timelineWords(d).length
+    })
+    job({ status: n ? 'done' : 'error', progress: 1, message: n ? undefined : 'No speech was found in this video.' })
+    return n
+  }
+
+  regenerateCaptions(style?: Partial<CaptionStyle>) {
+    return this.history.apply('Regenerate captions', (d) => buildCaptions(d, style))
+  }
+
+  styleCaptions(patch: Partial<CaptionStyle>, preview = false) {
+    if (preview) this.history.preview((d) => setCaptionStyle(d, patch))
+    else this.history.apply('Caption style', (d) => setCaptionStyle(d, patch))
+  }
+
+  words() {
+    return timelineWords(this.doc)
+  }
+
+  /** Cut the given transcript words out of the video. */
+  deleteWords(ids: string[], label = 'Delete words') {
+    const words = this.words()
+    const ranges = rangesForWords(words, new Set(ids))
+    if (!ranges.length) return 0
+    const removed = this.history.apply(label, (d) => {
+      const r = cutRanges(d, ranges)
+      if (d.tracks.some((t) => t.kind === 'caption')) buildCaptions(d)
+      return r
+    })
+    void this.player?.renderExact()
+    return removed
+  }
+
+  removeFillers() {
+    const words = this.words()
+    const ids = [...findFillers(words)]
+    return { count: ids.length, removed: ids.length ? this.deleteWords(ids, `Remove ${ids.length} filler words`) : 0 }
+  }
+
+  shortenPauses() {
+    const pauses = findPauses(this.words())
+    if (!pauses.length) return { count: 0, removed: 0 }
+    const removed = this.history.apply(`Shorten ${pauses.length} pauses`, (d) => {
+      const r = cutRanges(d, pauses)
+      if (d.tracks.some((t) => t.kind === 'caption')) buildCaptions(d)
+      return r
+    })
+    return { count: pauses.length, removed }
+  }
+
+  /** Find silent stretches on the main track (transcript gaps if available, else audio levels). */
+  async findSilences(): Promise<{ start: number; end: number }[]> {
+    if (speechClips(this.doc).length) return findPauses(this.words(), 600_000, 200_000)
+    const out: { start: number; end: number }[] = []
+    const cache = new Map<string, { start: number; end: number }[]>()
+    const sources = this.doc.tracks.filter((t) => t.kind === 'video' || t.kind === 'audio').flatMap((t) => t.clips)
+    for (const c of sources) {
+      if (c.type !== 'media' || !this.doc.assets[c.assetId]?.hasAudio) continue
+      let sil = cache.get(c.assetId)
+      if (!sil) {
+        const rate = 8000
+        const mono = await extractMono(await this.resolve(c.assetId), rate)
+        sil = mono ? detectSilences(mono, rate).map((r) => ({ start: r.start * 1e6, end: r.end * 1e6 })) : []
+        cache.set(c.assetId, sil)
+      }
+      const srcEnd = c.inPoint + c.duration * c.speed
+      for (const r of sil) {
+        const s = Math.max(r.start, c.inPoint)
+        const e = Math.min(r.end, srcEnd)
+        if (e - s < 200_000) continue
+        out.push({
+          start: Math.round(c.start + (s - c.inPoint) / c.speed),
+          end: Math.min(clipEnd(c), Math.round(c.start + (e - c.inPoint) / c.speed)),
+        })
+      }
+    }
+    return out
+  }
+
+  removeRanges(ranges: { start: number; end: number }[], label: string) {
+    const removed = this.history.apply(label, (d) => {
+      const r = cutRanges(d, ranges)
+      if (d.tracks.some((t) => t.kind === 'caption')) buildCaptions(d)
+      return r
+    })
+    void this.player?.renderExact()
+    return removed
   }
 
   // ── Playback ────────────────────────────────────────────────────

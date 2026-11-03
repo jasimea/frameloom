@@ -12,8 +12,8 @@ AI-first video editor for the browser. Edit video by talking to it.
 |---|---|---|
 | 0 | Foundations: monorepo, design system, auth, workspaces, app shell, CI | ✅ Done |
 | 1 | Editor core: import, timeline, playback, export | ✅ Done |
-| 2 | Captions and transcript editing | ⏳ Next |
-| 3 | AI assistant | |
+| 2 | Captions and transcript editing | ✅ Done |
+| 3 | AI assistant | ⏳ Next |
 | 4 | Creative panels and effects | |
 | 5 | Workspace and assets | |
 | 6 | AI tools | |

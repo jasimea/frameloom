@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useEditor } from './context'
+import { useEditor, useUI } from './context'
 import { ExportDialog, useExportDialog } from './export-dialog'
 import { EditorHeader } from './header'
 import { MobileBar } from './mobile-bar'
@@ -7,6 +7,7 @@ import { LeftPanel } from './panels/left-panel'
 import { Preview } from './preview'
 import { AssistantRail, ToolRail } from './rail'
 import { Timeline } from './timeline'
+import { TranscriptView } from './transcript-view'
 
 function isTyping(e: KeyboardEvent) {
   const el = e.target as HTMLElement | null
@@ -16,10 +17,12 @@ function isTyping(e: KeyboardEvent) {
 export function Editor() {
   const ed = useEditor()
   const exportDialog = useExportDialog()
+  const view = useUI((s) => s.view)
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (isTyping(e)) return
+      const transcript = ed.ui.getState().view === 'transcript'
       const mod = e.metaKey || e.ctrlKey
       if (e.code === 'Space') {
         e.preventDefault()
@@ -37,6 +40,8 @@ export function Editor() {
       } else if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault()
         void ed.saveNow()
+      } else if (transcript && (e.key === 'Backspace' || e.key === 'Delete' || e.key.toLowerCase() === 's')) {
+        // The transcript view handles its own editing keys.
       } else if (!mod && e.key.toLowerCase() === 's') {
         ed.split()
       } else if (e.key === 'Backspace' || e.key === 'Delete') {
@@ -72,11 +77,20 @@ export function Editor() {
       <div className="flex min-h-0 flex-1">
         <ToolRail />
         <LeftPanel />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Preview />
-          <Timeline />
-          <MobileBar />
-        </div>
+        {view === 'transcript' ? (
+          <div className="flex min-w-0 flex-1">
+            <TranscriptView />
+            <aside className="hidden w-[420px] shrink-0 flex-col border-l lg:flex">
+              <Preview />
+            </aside>
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-1 flex-col">
+            <Preview />
+            <Timeline />
+            <MobileBar />
+          </div>
+        )}
         <AssistantRail />
       </div>
       <ExportDialog {...exportDialog} />

@@ -12,6 +12,7 @@ import {
 import type { Clip, MediaClip, Project, Track } from '@frameloom/schema'
 import { Copy, Eye, EyeOff, Magnet, Scissors, Trash2, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
@@ -19,13 +20,15 @@ import { useDoc, useEditor, useUI } from './context'
 
 const HEADER_W = 112
 const RULER_H = 24
-const rowHeight = (t: Track) => (t.kind === 'video' ? 56 : t.kind === 'overlay' ? 44 : t.kind === 'text' ? 32 : 40)
+const rowHeight = (t: Track) =>
+  t.kind === 'video' ? 56 : t.kind === 'overlay' ? 44 : t.kind === 'text' || t.kind === 'caption' ? 30 : 40
 const TICKS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300]
 
 const trackColor: Record<Track['kind'], string> = {
   video: 'bg-track-video',
   overlay: 'bg-track-overlay',
   text: 'bg-track-text',
+  caption: 'bg-track-caption',
   audio: 'bg-track-music',
 }
 
@@ -249,6 +252,25 @@ export function Timeline() {
           <Magnet />
           Snap
         </Button>
+        <span className="mx-1 h-5 w-px bg-border" />
+        <Button
+          variant="ai"
+          size="xs"
+          data-testid="remove-silences"
+          onClick={async () => {
+            const ranges = await ed.findSilences()
+            if (!ranges.length) return toast.info('No long silences found')
+            const removed = ed.removeRanges(ranges, `Remove ${ranges.length} silences`)
+            toast.success(`Removed ${ranges.length} silences (−${(removed / 1e6).toFixed(1)}s)`, {
+              action: { label: 'Undo', onClick: () => ed.undo() },
+            })
+          }}
+        >
+          Remove silences
+        </Button>
+        <Button variant="ai" size="xs" onClick={() => ed.ui.setState({ panel: 'captions' })}>
+          Auto captions
+        </Button>
         <div className="flex-1" />
         <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{formatTime(duration, true)}</span>
         <Button
@@ -468,15 +490,22 @@ function ClipView(props: {
   const { clip, track, doc, left, width, selected } = props
   const asset = clip.type === 'media' ? doc.assets[clip.assetId] : null
   const isAudio = asset?.kind === 'audio'
-  const name = clip.type === 'text' ? clip.text : (asset?.name ?? 'Missing media')
-  const base =
+  const name =
     clip.type === 'text'
-      ? 'bg-track-text/15 border-track-text/55 text-[#ddd6fe] [.light_&]:text-violet-800'
-      : isAudio
-        ? 'bg-track-music/10 border-track-music/45'
-        : track.kind === 'overlay'
-          ? 'bg-zinc-800 border-white/15'
-          : 'bg-zinc-800 border-white/15'
+      ? clip.text
+      : clip.type === 'caption'
+        ? clip.words.map((w) => w.text).join(' ')
+        : (asset?.name ?? 'Missing media')
+  const base =
+    clip.type === 'caption'
+      ? 'bg-track-caption/15 border-track-caption/45 text-ai-text'
+      : clip.type === 'text'
+        ? 'bg-track-text/15 border-track-text/55 text-[#ddd6fe] [.light_&]:text-violet-800'
+        : isAudio
+          ? 'bg-track-music/10 border-track-music/45'
+          : track.kind === 'overlay'
+            ? 'bg-zinc-800 border-white/15'
+            : 'bg-zinc-800 border-white/15'
 
   // Background filmstrip offset for trimmed clips.
   const stripStyle: React.CSSProperties | undefined =
@@ -534,7 +563,9 @@ function ClipView(props: {
       <span
         className={cn(
           'absolute top-1 left-2 max-w-[calc(100%-1rem)] truncate rounded px-1.5 font-medium',
-          clip.type === 'text' ? 'top-0 left-1 flex h-full items-center bg-transparent' : 'bg-black/55 text-white',
+          clip.type === 'text' || clip.type === 'caption'
+            ? 'top-0 left-1 flex h-full items-center bg-transparent text-[10px]'
+            : 'bg-black/55 text-white',
         )}
       >
         {name}

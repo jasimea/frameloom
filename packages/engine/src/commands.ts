@@ -156,6 +156,7 @@ export function moveClip(p: Project, id: string, start: number, trackId?: string
 
 function compatible(clip: Clip, p: Project, kind: TrackKind) {
   if (clip.type === 'text') return kind === 'text' || kind === 'overlay'
+  if (clip.type === 'caption') return kind === 'caption'
   const a = p.assets[clip.assetId]
   if (!a) return false
   if (a.kind === 'audio') return kind === 'audio'
@@ -215,7 +216,7 @@ export function splitClip(p: Project, id: string, t: number): string | null {
   const at = Math.round(t)
   if (at <= clip.start + min / 2 || at >= clipEnd(clip) - min / 2) return null
   const right = clone(clip) as Clip
-  right.id = newId(clip.type === 'text' ? 'txt' : 'clp')
+  right.id = newId(clip.type === 'text' ? 'txt' : clip.type === 'caption' ? 'cap' : 'clp')
   right.start = at
   right.duration = clipEnd(clip) - at
   right.fadeIn = 0
@@ -257,7 +258,7 @@ export function duplicateClip(p: Project, id: string): string | null {
   if (!found) return null
   const { track, clip } = found
   const copy = clone(clip) as Clip
-  copy.id = newId(clip.type === 'text' ? 'txt' : 'clp')
+  copy.id = newId(clip.type === 'text' ? 'txt' : clip.type === 'caption' ? 'cap' : 'clp')
   const after = clipEnd(clip)
   copy.start = isFree(track, after, clip.duration) ? after : trackEnd(track)
   track.clips.push(copy)

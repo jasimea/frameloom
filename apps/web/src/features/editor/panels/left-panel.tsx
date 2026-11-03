@@ -1,4 +1,5 @@
 import { useUI } from '../context'
+import { CaptionsPanel } from './captions-panel'
 import { ClipPanel } from './clip-panel'
 import { MediaPanel } from './media-panel'
 import { TextPanel } from './text-panel'
@@ -10,6 +11,7 @@ export function LeftPanel() {
       {panel === 'media' && <MediaPanel kind="visual" />}
       {panel === 'audio' && <MediaPanel kind="audio" />}
       {panel === 'text' && <TextPanel />}
+      {panel === 'captions' && <CaptionsPanel />}
       {panel === 'clip' && <ClipPanel />}
     </aside>
   )

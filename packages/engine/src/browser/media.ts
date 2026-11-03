@@ -171,3 +171,66 @@ export async function filmstrip(src: SourceRef, count: number, height = 56): Pro
     input.dispose()
   }
 }
+
+/** Decode an asset's audio to mono Float32 at `rate` Hz (Whisper wants 16 kHz). Resamples in 30 s chunks. */
+export async function extractMono(
+  src: SourceRef,
+  rate = 16_000,
+  onProgress?: (p: number) => void,
+): Promise<Float32Array | null> {
+  const input = openInput(src)
+  try {
+    const track = await input.getPrimaryAudioTrack()
+    if (!track || !(await track.canDecode())) return null
+    const dur = await input.computeDuration([track])
+    const out = new Float32Array(Math.ceil(dur * rate))
+    const sink = new AudioBufferSink(track)
+    const CHUNK = 30
+    let srcRate = 0
+    let chunk: Float32Array<ArrayBuffer> | null = null
+    let chunkStart = 0
+    let filled = 0
+
+    const flush = async () => {
+      if (!chunk || filled === 0) return
+      const len = Math.ceil((filled / srcRate) * rate)
+      const ctx = new OfflineAudioContext(1, len, rate)
+      const buf = ctx.createBuffer(1, filled, srcRate)
+      buf.copyToChannel(chunk.slice(0, filled) as Float32Array<ArrayBuffer>, 0)
+      const node = ctx.createBufferSource()
+      node.buffer = buf
+      node.connect(ctx.destination)
+      node.start()
+      const data = (await ctx.startRendering()).getChannelData(0)
+      const at = Math.round(chunkStart * rate)
+      if (at < out.length) out.set(data.subarray(0, Math.min(data.length, out.length - at)), at)
+      onProgress?.(Math.min(1, (chunkStart + filled / srcRate) / dur))
+    }
+
+    for await (const { buffer, timestamp } of sink.buffers()) {
+      if (!chunk) {
+        srcRate = buffer.sampleRate
+        chunk = new Float32Array(Math.ceil(CHUNK * srcRate) + buffer.length)
+        chunkStart = Math.max(0, timestamp)
+      }
+      const offset = Math.round((timestamp - chunkStart) * srcRate)
+      if (offset + buffer.length > chunk.length) {
+        await flush()
+        chunkStart = Math.max(0, timestamp)
+        filled = 0
+        chunk.fill(0)
+      }
+      const o = Math.max(0, Math.round((timestamp - chunkStart) * srcRate))
+      const ch = buffer.numberOfChannels
+      for (let c = 0; c < ch; c++) {
+        const d = buffer.getChannelData(c)
+        for (let i = 0; i < d.length && o + i < chunk.length; i++) chunk[o + i]! += d[i]! / ch
+      }
+      filled = Math.max(filled, o + buffer.length)
+    }
+    await flush()
+    return out
+  } finally {
+    input.dispose()
+  }
+}

@@ -19,7 +19,7 @@ const items: { key: EditorUI['panel'] | null; label: string; icon: typeof Music;
   { key: 'media', label: 'Media', icon: Clapperboard },
   { key: 'audio', label: 'Audio', icon: Music },
   { key: 'text', label: 'Text', icon: Type },
-  { key: null, label: 'Captions', icon: Captions, phase: 2 },
+  { key: 'captions', label: 'Captions', icon: Captions },
   { key: null, label: 'Stickers', icon: Smile, phase: 4 },
   { key: null, label: 'Effects', icon: Wand2, phase: 4 },
   { key: null, label: 'Transitions', icon: Columns2, phase: 4 },

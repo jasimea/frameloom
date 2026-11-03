@@ -92,11 +92,53 @@ export const TextClip = ClipBase.extend({
 })
 export type TextClip = z.infer<typeof TextClip>
 
-export const Clip = z.discriminatedUnion('type', [MediaClip, TextClip])
+// ── Captions & transcripts ───────────────────────────────────────
+export const CAPTION_PRESETS = ['bold-pop', 'karaoke', 'minimal', 'boxed', 'neon', 'typewriter'] as const
+export const CaptionPreset = z.enum(CAPTION_PRESETS)
+export type CaptionPreset = z.infer<typeof CaptionPreset>
+
+export const CaptionStyle = z.object({
+  preset: CaptionPreset.default('bold-pop'),
+  highlight: z.string().default('#facc15'),
+  color: z.string().default('#ffffff'),
+  position: z.enum(['top', 'middle', 'bottom']).default('bottom'),
+  /** Font size as a fraction of canvas width. */
+  size: z.number().min(0.02).max(0.2).default(0.065),
+  uppercase: z.boolean().default(false),
+  wordsPerLine: z.number().int().min(1).max(12).default(3),
+})
+export type CaptionStyle = z.infer<typeof CaptionStyle>
+export const defaultCaptionStyle = (): CaptionStyle => CaptionStyle.parse({})
+
+/** A caption word; times are relative to the caption clip start (µs). */
+export const CaptionWord = z.object({
+  text: z.string(),
+  start: z.number().int().nonnegative(),
+  end: z.number().int().nonnegative(),
+})
+export type CaptionWord = z.infer<typeof CaptionWord>
+
+export const CaptionClip = ClipBase.extend({
+  type: z.literal('caption'),
+  words: z.array(CaptionWord),
+})
+export type CaptionClip = z.infer<typeof CaptionClip>
+
+/** Transcript of an asset in source time: [text, startUs, endUs]. */
+export const TranscriptWord = z.tuple([z.string(), z.number().int().nonnegative(), z.number().int().nonnegative()])
+export type TranscriptWord = z.infer<typeof TranscriptWord>
+export const Transcript = z.object({
+  language: z.string(),
+  engine: z.string(),
+  words: z.array(TranscriptWord),
+})
+export type Transcript = z.infer<typeof Transcript>
+
+export const Clip = z.discriminatedUnion('type', [MediaClip, TextClip, CaptionClip])
 export type Clip = z.infer<typeof Clip>
 
 // ── Tracks & project ──────────────────────────────────────────────
-export const TrackKind = z.enum(['video', 'overlay', 'text', 'audio'])
+export const TrackKind = z.enum(['video', 'overlay', 'text', 'caption', 'audio'])
 export type TrackKind = z.infer<typeof TrackKind>
 
 export const Track = z.object({
@@ -126,6 +168,9 @@ export const Project = z.object({
   assets: z.record(z.string(), Asset),
   /** Bottom → top. Rendered in this order; audio tracks render no pixels. */
   tracks: z.array(Track),
+  /** Keyed by asset id. */
+  transcripts: z.record(z.string(), Transcript).default({}),
+  captionStyle: CaptionStyle.default(defaultCaptionStyle),
 })
 export type Project = z.infer<typeof Project>
 
@@ -151,6 +196,8 @@ export function emptyProject(id: string, name: string, aspect: AspectKey = '9:16
     name,
     canvas: { width: a.width, height: a.height, fps, background: '#000000' },
     assets: {},
+    transcripts: {},
+    captionStyle: defaultCaptionStyle(),
     tracks: [
       { id: 'video-main', kind: 'video', name: 'Video', muted: false, hidden: false, locked: false, clips: [] },
       { id: 'text-1', kind: 'text', name: 'Text', muted: false, hidden: false, locked: false, clips: [] },

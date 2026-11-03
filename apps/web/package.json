@@ -44,7 +44,8 @@
     "zustand": "5.0.16",
     "immer": "11.2.9",
     "mediabunny": "1.65.1",
-    "idb-keyval": "6.2.2"
+    "idb-keyval": "6.2.2",
+    "@huggingface/transformers": "4.3.2"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.67.0",

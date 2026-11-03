@@ -1,4 +1,6 @@
 import {
+  captionCenterY,
+  captionLayout,
   clipAtPoint,
   containSize,
   findClip,
@@ -73,6 +75,12 @@ export function Preview() {
     if (time < c.start || time >= c.start + c.duration) return null
     let w = 0
     let h = 0
+    if (c.type === 'caption') {
+      const L = captionLayout(measureCtx, doc, c)
+      w = Math.max(0, ...L.lines.map((l) => l.width)) + L.size * 0.5
+      h = L.height
+      return { w, h, x: c.transform.x, y: captionCenterY(doc, c) - H / 2, s: c.transform.scale, r: 0 }
+    }
     if (c.type === 'text') {
       const b = textBox(measureCtx, doc, c)
       w = b.width + c.style.fontSize * 0.5
