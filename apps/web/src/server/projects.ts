@@ -5,7 +5,8 @@ import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, lt, ne } f
 import { z } from 'zod'
 import { type ProjectAccess, projectAccess, sharedProjectIds, syncAssetUsage } from './access.server'
 import { createDb, schema } from './db'
-import { HttpError, requireActor } from './guard'
+import { HttpError, requireActor, requireEditor } from './guard'
+import { deliverWebhooks, notify } from './notify.server'
 import { docKey, folderIn, insertProject } from './projects.server'
 import { uid } from './util'
 
@@ -117,7 +118,7 @@ export const createProject = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const { userId, workspaceId } = await requireActor()
+    const { userId, workspaceId } = await requireEditor()
     const id = uid()
     const doc = emptyProject(id, data.name, data.aspect)
     return insertProject({ id, doc, userId, workspaceId, folderId: data.folderId ?? null })
@@ -145,7 +146,7 @@ export const saveProject = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     const { row } = await projectAccess(actor, data.id, 'edit')
     if (row.revision !== data.baseRevision) {
       return { ok: false as const, revision: row.revision, reason: 'conflict' as const }
@@ -190,7 +191,7 @@ async function ownProjects(workspaceId: string, ids: string[], opts: { trashed?:
 export const renameProject = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string(), name: z.string().trim().min(1).max(120) }))
   .handler(async ({ data }) => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     await projectAccess(actor, data.id, 'edit')
     const obj = await env.MEDIA.get(docKey(data.id))
     if (obj) {
@@ -210,7 +211,7 @@ const ids = z.array(z.string()).min(1).max(100)
 export const trashProjects = createServerFn({ method: 'POST' })
   .validator(z.object({ ids }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await ownProjects(workspaceId, data.ids)
     await createDb(env.DB)
       .update(schema.project)
@@ -223,7 +224,7 @@ export const trashProjects = createServerFn({ method: 'POST' })
 export const deleteProject = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await ownProjects(workspaceId, [data.id])
     await createDb(env.DB).update(schema.project).set({ deletedAt: new Date() }).where(eq(schema.project.id, data.id))
   })
@@ -231,7 +232,7 @@ export const deleteProject = createServerFn({ method: 'POST' })
 export const restoreProjects = createServerFn({ method: 'POST' })
   .validator(z.object({ ids }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await ownProjects(workspaceId, data.ids, { trashed: true })
     await createDb(env.DB)
       .update(schema.project)
@@ -244,7 +245,7 @@ export const restoreProjects = createServerFn({ method: 'POST' })
 export const purgeProjects = createServerFn({ method: 'POST' })
   .validator(z.object({ ids }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await ownProjects(workspaceId, data.ids, { trashed: true })
     await env.MEDIA.delete(data.ids.map(docKey))
     await createDb(env.DB).delete(schema.project).where(inArray(schema.project.id, data.ids))
@@ -254,7 +255,7 @@ export const purgeProjects = createServerFn({ method: 'POST' })
 export const moveProjects = createServerFn({ method: 'POST' })
   .validator(z.object({ ids, folderId: z.string().nullable() }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await ownProjects(workspaceId, data.ids)
     if (data.folderId) await folderIn(workspaceId, data.folderId)
     await createDb(env.DB)
@@ -267,7 +268,7 @@ export const moveProjects = createServerFn({ method: 'POST' })
 export const duplicateProject = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    const { userId, workspaceId } = await requireActor()
+    const { userId, workspaceId } = await requireEditor()
     const [row] = await ownProjects(workspaceId, [data.id])
     const obj = await env.MEDIA.get(docKey(data.id))
     if (!obj) throw new HttpError(404, 'Project file missing')
@@ -317,7 +318,7 @@ const folderBody = z.object({
 export const createFolder = createServerFn({ method: 'POST' })
   .validator(folderBody)
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     const id = uid()
     await createDb(env.DB).insert(schema.folder).values({ id, workspaceId, name: data.name, color: data.color })
     return { id }
@@ -326,7 +327,7 @@ export const createFolder = createServerFn({ method: 'POST' })
 export const updateFolder = createServerFn({ method: 'POST' })
   .validator(folderBody.partial().extend({ id: z.string() }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await folderIn(workspaceId, data.id)
     const { id, ...patch } = data
     await createDb(env.DB).update(schema.folder).set(patch).where(eq(schema.folder.id, id))
@@ -336,7 +337,7 @@ export const updateFolder = createServerFn({ method: 'POST' })
 export const deleteFolder = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await folderIn(workspaceId, data.id)
     const db = createDb(env.DB)
     await db.update(schema.project).set({ folderId: null }).where(eq(schema.project.folderId, data.id))
@@ -375,7 +376,7 @@ export const shareProject = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     await ownProjects(actor.workspaceId, [data.projectId])
     if (data.email === actor.email) throw new HttpError(400, 'You already have access to this project')
     const db = createDb(env.DB)
@@ -397,13 +398,32 @@ export const shareProject = createServerFn({ method: 'POST' })
         target: [schema.projectShare.projectId, schema.projectShare.email],
         set: { access: data.access },
       })
+    if (user) {
+      const [p] = await ownProjects(actor.workspaceId, [data.projectId])
+      const me = await db
+        .select({ name: schema.user.name })
+        .from(schema.user)
+        .where(eq(schema.user.id, actor.userId))
+        .get()
+      notify([user.id], {
+        event: 'share',
+        title: `${me?.name ?? 'Someone'} shared “${p!.name}” with you`,
+        body: data.access === 'edit' ? 'You can edit it.' : 'You can view it.',
+        href: `/edit/${data.projectId}`,
+      })
+    }
+    void deliverWebhooks(actor.workspaceId, 'project.shared', {
+      projectId: data.projectId,
+      email: data.email,
+      access: data.access,
+    })
     return { ok: true, existingUser: !!user }
   })
 
 export const unshareProject = createServerFn({ method: 'POST' })
   .validator(z.object({ projectId: z.string(), email: z.string().toLowerCase() }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await ownProjects(workspaceId, [data.projectId])
     await createDb(env.DB)
       .delete(schema.projectShare)

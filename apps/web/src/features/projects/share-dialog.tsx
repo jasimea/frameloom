@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { copyText } from '@/lib/clipboard'
 import { listShares, shareProject, unshareProject } from '@/server/projects'
 
 const ACCESS = { edit: 'Can edit', view: 'Can view' } as const
@@ -131,7 +132,7 @@ export function ShareDialog({
           variant="outline"
           className="self-start"
           onClick={async () => {
-            await navigator.clipboard.writeText(`${location.origin}/edit/${id}`)
+            if (!(await copyText(`${location.origin}/edit/${id}`))) return
             setCopied(true)
             setTimeout(() => setCopied(false), 1500)
           }}

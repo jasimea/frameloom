@@ -11,3 +11,12 @@ AI_MODEL_LABEL=
 
 # Optional: voiceover / dubbing (https://elevenlabs.io)
 ELEVENLABS_API_KEY=
+
+# Optional: emails for invites and notifications (https://resend.com)
+RESEND_API_KEY=
+EMAIL_FROM=
+# Optional: billing (Stripe test keys + price ids)
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+STRIPE_PRICE_PRO=
+STRIPE_PRICE_TEAM=

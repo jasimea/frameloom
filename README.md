@@ -17,8 +17,8 @@ AI-first video editor for the browser. Edit video by talking to it.
 | 4 | Creative panels and effects | ✅ Done |
 | 5 | Workspace and assets | ✅ Done |
 | 6 | AI tools | ✅ Done |
-| 7 | Accounts, billing, team, settings | ⏳ Next |
-| 8 | Hardening and launch | |
+| 7 | Accounts, billing, team, settings | ✅ Done |
+| 8 | Hardening and launch | ⏳ Next |
 
 ## Develop
 

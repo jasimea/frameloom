@@ -8,16 +8,20 @@ import {
   CloudUpload,
   Download,
   Eye,
+  Link2,
   Loader2,
   Palette,
   Redo2,
+  Share2,
   Undo2,
+  Users,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { LogoMark } from '@/components/app/logo'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,8 +31,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ShareDialog } from '@/features/projects/share-dialog'
 import { cn } from '@/lib/utils'
 import { listBrandKits } from '@/server/brand'
+import { CommentsButton, CommentsSheet, ReviewLinks } from './comments'
 import { useDoc, useEditor, useUI } from './context'
 
 function SaveBadge() {
@@ -167,8 +173,58 @@ function ViewTabs() {
   )
 }
 
+function ShareMenu() {
+  const ed = useEditor()
+  const { doc } = useDoc()
+  const [people, setPeople] = useState(false)
+  const [review, setReview] = useState(false)
+  if (ed.access === 'view') return null
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" data-testid="share-menu">
+            <Share2 />
+            <span className="hidden lg:inline">Share</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          {!ed.shared && (
+            <DropdownMenuItem onSelect={() => setPeople(true)}>
+              <Users />
+              Share with people…
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => setReview(true)} data-testid="open-review-links">
+            <Link2 />
+            Review link…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ShareDialog
+        project={people ? { id: doc.id, name: doc.name } : null}
+        onOpenChange={(o) => !o && setPeople(false)}
+      />
+      <Dialog open={review} onOpenChange={setReview}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Review link</DialogTitle>
+            <DialogDescription>
+              Anyone with the link can watch and leave timestamped comments. No account needed.
+            </DialogDescription>
+          </DialogHeader>
+          <ReviewLinks />
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
 export function EditorHeader({ onExport }: { onExport: () => void }) {
   const ed = useEditor()
+  const [commentsOpen, setCommentsOpen] = useState(
+    () => typeof location !== 'undefined' && new URLSearchParams(location.search).has('comments'),
+  )
   const { canUndo, canRedo, undoLabel, redoLabel } = useDoc()
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-sidebar px-2 md:px-4">
@@ -211,11 +267,14 @@ export function EditorHeader({ onExport }: { onExport: () => void }) {
         </Tooltip>
       </div>
       <div className="flex-1" />
+      <CommentsButton onClick={() => setCommentsOpen(true)} />
+      <ShareMenu />
       <BrandMenu />
       <Button size="sm" onClick={onExport} data-testid="open-export">
         <Download />
         Export
       </Button>
+      <CommentsSheet open={commentsOpen} onOpenChange={setCommentsOpen} />
     </header>
   )
 }

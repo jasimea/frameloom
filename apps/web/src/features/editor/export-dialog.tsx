@@ -7,6 +7,7 @@ import {
   GIF_MAX_FPS,
   GIF_MAX_SHORT_EDGE,
 } from '@frameloom/engine/browser'
+import { Link, useRouteContext } from '@tanstack/react-router'
 import { CheckCircle2, Copy, Download, FileText, Loader2, Sparkles } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -26,6 +27,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { visionProcessors } from '@/features/vision/vision'
+import { copyText } from '@/lib/clipboard'
+import { planOf } from '@/lib/plans'
 import { cn } from '@/lib/utils'
 import { useDoc, useEditor } from './context'
 
@@ -73,6 +76,8 @@ function slug(s: string) {
 export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDialog>) {
   const ed = useEditor()
   const { doc } = useDoc()
+  const { session } = useRouteContext({ from: '__root__' })
+  const plan = planOf(session?.workspace?.plan)
   const [res, setRes] = useState<(typeof RES)[number]>(1080)
   const [fps, setFps] = useState(String(doc.canvas.fps))
   const [format, setFormat] = useState<ExportFormat>('mp4')
@@ -97,6 +102,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
         format,
         burnCaptions: burn,
         processors: visionProcessors,
+        watermark: plan.watermark ? 'Made with Frameloom' : undefined,
         signal: abort.current.signal,
         onProgress: (p) =>
           setPhase({
@@ -171,7 +177,10 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                     variant="outline"
                     role="radio"
                     aria-checked={res === r}
-                    disabled={phase.kind === 'running' || audioOnly || (gif && r > GIF_MAX_SHORT_EDGE)}
+                    disabled={
+                      phase.kind === 'running' || audioOnly || (gif && r > GIF_MAX_SHORT_EDGE) || r > plan.maxExport
+                    }
+                    title={r > plan.maxExport ? `${RES_LABEL[r]} export needs the Pro plan` : undefined}
                     className={cn('px-0', res === r && 'border-primary/50 bg-primary/10 text-primary-text')}
                     onClick={() => setRes(r)}
                   >
@@ -228,6 +237,16 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                 </Select>
               </div>
             </div>
+            {(plan.watermark || plan.maxExport < 2160) && !audioOnly && (
+              <p className="text-xs text-muted-foreground" data-testid="plan-export-note">
+                {plan.name} plan: up to {plan.maxExport}p
+                {plan.watermark ? ' with a small “Made with Frameloom” mark' : ''}.{' '}
+                <Link to="/settings/billing" className="text-primary-text hover:underline">
+                  Upgrade
+                </Link>{' '}
+                for 4K without it.
+              </p>
+            )}
             {cues > 0 && (
               <div className="flex flex-col gap-3 rounded-lg border p-3">
                 {!audioOnly && (
@@ -370,7 +389,7 @@ function PostText() {
             size="sm"
             className="self-start"
             onClick={async () => {
-              await navigator.clipboard.writeText(text)
+              if (!(await copyText(text))) return
               setCopied(true)
               setTimeout(() => setCopied(false), 1500)
             }}

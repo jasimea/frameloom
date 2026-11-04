@@ -4,7 +4,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { and, count, desc, eq, inArray, isNull, like, or } from 'drizzle-orm'
 import { z } from 'zod'
 import { createDb, schema } from './db'
-import { HttpError, requireActor } from './guard'
+import { HttpError, requireActor, requireEditor } from './guard'
 
 export type LibraryAsset = Asset & {
   thumbnail: string | null
@@ -145,7 +145,7 @@ export const updateAsset = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await ownAsset(workspaceId, data.id)
     await createDb(env.DB)
       .update(schema.asset)
@@ -160,7 +160,7 @@ export const updateAsset = createServerFn({ method: 'POST' })
 export const deleteAsset = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     const a = await ownAsset(workspaceId, data.id)
     const projects = await usedBy(a.id)
     if (projects.length)

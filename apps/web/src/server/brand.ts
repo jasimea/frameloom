@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { type BrandKit, BrandKitData, parseKitData } from '@/features/brand/kit'
 import { mockAllowed } from './ai.server'
 import { createDb, schema } from './db'
-import { HttpError, requireActor } from './guard'
+import { HttpError, requireActor, requireEditor } from './guard'
 import { uid } from './util'
 
 async function ownKit(workspaceId: string, id: string) {
@@ -31,7 +31,7 @@ export const listBrandKits = createServerFn({ method: 'GET' }).handler(async ():
 export const createBrandKit = createServerFn({ method: 'POST' })
   .validator(z.object({ name: z.string().trim().min(1).max(60), data: BrandKitData.partial().optional() }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     const id = uid()
     const kit = BrandKitData.parse(data.data ?? {})
     await createDb(env.DB)
@@ -45,7 +45,7 @@ export const updateBrandKit = createServerFn({ method: 'POST' })
     z.object({ id: z.string(), name: z.string().trim().min(1).max(60).optional(), data: BrandKitData.optional() }),
   )
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await ownKit(workspaceId, data.id)
     await createDb(env.DB)
       .update(schema.brandKit)
@@ -60,7 +60,7 @@ export const updateBrandKit = createServerFn({ method: 'POST' })
 export const deleteBrandKit = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     await ownKit(workspaceId, data.id)
     await createDb(env.DB).delete(schema.brandKit).where(eq(schema.brandKit.id, data.id))
   })
@@ -166,7 +166,7 @@ export function pickColors(css: string, themeColor: string | null) {
 export const importBrandFromWebsite = createServerFn({ method: 'POST' })
   .validator(z.object({ url: z.string().trim().min(3).max(300) }))
   .handler(async ({ data }) => {
-    await requireActor()
+    await requireEditor()
     let url: URL
     try {
       url = new URL(/^https?:\/\//i.test(data.url) ? data.url : `https://${data.url}`)

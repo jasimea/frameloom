@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { and, eq, gte, sql } from 'drizzle-orm'
 import { ASSISTANT_MODELS, type ModelOption } from '@/features/assistant/tools'
+import { planOf } from '@/lib/plans'
 import { createDb, schema } from './db'
 import { uid } from './util'
 
@@ -19,7 +20,18 @@ export async function getAiSettings(workspaceId: string) {
   const row = await db.select().from(schema.aiSetting).where(eq(schema.aiSetting.workspaceId, workspaceId)).get()
   const models = availableModels()
   const fallback = models[0]?.id ?? 'anthropic/claude-sonnet-5.5'
-  const base = row ?? { workspaceId, assistantModel: fallback, monthlyLimitCents: 5000, updatedAt: new Date() }
+  const ws = await db
+    .select({ plan: schema.organization.plan })
+    .from(schema.organization)
+    .where(eq(schema.organization.id, workspaceId))
+    .get()
+  // No admin override: the plan's monthly AI budget.
+  const base = row ?? {
+    workspaceId,
+    assistantModel: fallback,
+    monthlyLimitCents: planOf(ws?.plan).aiCents,
+    updatedAt: new Date(),
+  }
   // A saved model that is no longer configured falls back to the first available one.
   return models.some((m) => m.id === base.assistantModel) ? base : { ...base, assistantModel: fallback }
 }

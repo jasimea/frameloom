@@ -31,6 +31,8 @@ export interface ExportOptions {
   burnCaptions?: boolean
   /** Processors for AI background removal (chroma key is built in). */
   processors?: ProcessorFactory
+  /** Small text mark in the corner (e.g. on free plans). */
+  watermark?: string
   signal?: AbortSignal
   onProgress?: (p: { phase: 'audio' | 'video' | 'finalizing'; progress: number; etaSec: number | null }) => void
 }
@@ -53,6 +55,22 @@ export class ExportCancelled extends Error {
 }
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2)
+
+/** Draw a small, semi-transparent text mark in the bottom-right corner. */
+export function drawWatermark(ctx: OffscreenCanvasRenderingContext2D, width: number, height: number, text: string) {
+  const size = Math.max(10, Math.round(Math.min(width, height) * 0.03))
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.font = `600 ${size}px "Geist Variable", system-ui, sans-serif`
+  ctx.textAlign = 'right'
+  ctx.textBaseline = 'bottom'
+  ctx.globalAlpha = 0.75
+  ctx.shadowColor = 'rgba(0,0,0,0.6)'
+  ctx.shadowBlur = size * 0.3
+  ctx.fillStyle = '#ffffff'
+  ctx.fillText(text, width - size * 0.8, height - size * 0.7)
+  ctx.restore()
+}
 
 /** `resolution` is the short edge (e.g. 1080 → 1080×1920 for a vertical project). */
 export function exportSize(p: Project, resolution: number) {
@@ -155,6 +173,7 @@ export async function exportProject(p: Project, resolve: SourceResolver, o: Expo
       const t = Math.round((i * 1e6) / fps)
       const lookup = await decodeFrames(p, t, frames, { skipCaptions })
       renderFrame(ctx, p, t, lookup, { width, height, skipCaptions })
+      if (o.watermark) drawWatermark(ctx, width, height, o.watermark)
       await videoSource.add(i / fps, 1 / fps)
       if (i % 5 === 0 || i === totalFrames - 1) progress(o, started, (i + 1) / totalFrames)
     }
@@ -206,6 +225,7 @@ async function exportGif(
       const t = Math.round((i * 1e6) / fps)
       const lookup: FrameLookup = await decodeFrames(p, t, frames, { skipCaptions })
       renderFrame(ctx, p, t, lookup, { width, height, skipCaptions })
+      if (o.watermark) drawWatermark(ctx, width, height, o.watermark)
       const { data } = ctx.getImageData(0, 0, width, height)
       const palette = quantize(data, 256)
       gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay })

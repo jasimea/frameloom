@@ -69,6 +69,8 @@ export function AuthPage({ mode, redirectTo }: { mode: Mode; redirectTo?: string
       setError(res.error.message ?? 'Something went wrong. Try again.')
       return
     }
+    // Two-step sign-in: the auth client takes over and opens the code page.
+    if ((res.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) return
     await router.invalidate()
     await router.navigate({ to: redirectTo?.startsWith('/') ? redirectTo : '/' })
   }

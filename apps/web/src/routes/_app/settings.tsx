@@ -1,94 +1,90 @@
-import { createFileRoute, useRouter } from '@tanstack/react-router'
-import { useState } from 'react'
-import { toast } from 'sonner'
+import { createFileRoute, Link, Outlet } from '@tanstack/react-router'
+import {
+  Bell,
+  Bot,
+  Building2,
+  CreditCard,
+  Gauge,
+  HardDrive,
+  Lock,
+  Palette,
+  Plug,
+  ShieldCheck,
+  User,
+  Users,
+} from 'lucide-react'
 import { Page, PageHeader } from '@/components/app/page'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { AiSettingsCard } from '@/features/settings/ai-settings-card'
-import { authClient } from '@/lib/auth-client'
-import { type ThemeMode, useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 export const Route = createFileRoute('/_app/settings')({
-  component: Settings,
+  head: () => ({ meta: [{ title: 'Settings · Frameloom' }] }),
+  component: SettingsLayout,
 })
 
-const themes: { id: ThemeMode; label: string; preview: string }[] = [
-  { id: 'dark', label: 'Dark', preview: 'bg-[#09090b]' },
-  { id: 'light', label: 'Light', preview: 'bg-white' },
-  { id: 'system', label: 'Match system', preview: 'bg-[linear-gradient(90deg,#09090b_50%,#fff_50%)]' },
-]
+const GROUPS = [
+  {
+    label: 'Account',
+    items: [
+      { to: '/settings/profile', label: 'Profile', icon: User },
+      { to: '/settings/appearance', label: 'Appearance', icon: Palette },
+      { to: '/settings/notifications', label: 'Notifications', icon: Bell },
+      { to: '/settings/security', label: 'Security', icon: ShieldCheck },
+      { to: '/settings/privacy', label: 'Privacy & data', icon: Lock },
+    ],
+  },
+  {
+    label: 'Workspace',
+    items: [
+      { to: '/settings/workspace', label: 'General', icon: Building2 },
+      { to: '/settings/members', label: 'Members', icon: Users },
+      { to: '/settings/billing', label: 'Plan & billing', icon: CreditCard },
+      { to: '/settings/usage', label: 'Usage', icon: Gauge },
+      { to: '/settings/storage', label: 'Storage', icon: HardDrive },
+      { to: '/settings/ai', label: 'AI and models', icon: Bot },
+      { to: '/settings/integrations', label: 'Integrations', icon: Plug },
+    ],
+  },
+] as const
 
-function Settings() {
-  const { session } = Route.useRouteContext()
-  const router = useRouter()
-  const { mode, setMode } = useTheme()
-  const [name, setName] = useState(session.user.name)
-  const [saving, setSaving] = useState(false)
-
-  async function saveProfile(e: React.FormEvent) {
-    e.preventDefault()
-    setSaving(true)
-    const { error } = await authClient.updateUser({ name })
-    setSaving(false)
-    if (error) return toast.error(error.message ?? 'Could not save your profile')
-    toast.success('Profile saved')
-    await router.invalidate()
-  }
-
+function SettingsLayout() {
   return (
-    <Page className="max-w-3xl">
-      <PageHeader title="Settings" description="Your profile, how Frameloom looks, and AI settings." />
-
-      <Card>
-        <form onSubmit={saveProfile}>
-          <CardHeader>
-            <CardTitle>Profile</CardTitle>
-            <CardDescription>How you appear to people in your workspace.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4 pt-6 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="name">Full name</Label>
-              <Input id="name" value={name} onChange={(e) => setName(e.target.value)} required />
+    <Page className="max-w-6xl">
+      <PageHeader title="Settings" />
+      <div className="grid gap-8 md:grid-cols-[200px_1fr]">
+        <nav aria-label="Settings" className="flex gap-6 overflow-x-auto md:flex-col md:gap-5">
+          {GROUPS.map((g) => (
+            <div key={g.label} className="flex shrink-0 gap-1 md:flex-col">
+              <span className="hidden px-2 pb-1 text-xs font-medium text-muted-foreground md:block">{g.label}</span>
+              {g.items.map((i) => (
+                <Link
+                  key={i.to}
+                  to={i.to}
+                  className={cn(
+                    'flex h-8 items-center gap-2 rounded-md px-2 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-4',
+                  )}
+                  activeProps={{ className: 'bg-accent font-medium text-foreground' }}
+                >
+                  <i.icon />
+                  {i.label}
+                </Link>
+              ))}
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" value={session.user.email} disabled />
-            </div>
-          </CardContent>
-          <CardFooter className="justify-end pt-6">
-            <Button type="submit" disabled={saving || name.trim() === session.user.name}>
-              {saving ? 'Saving…' : 'Save profile'}
-            </Button>
-          </CardFooter>
-        </form>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Appearance</CardTitle>
-          <CardDescription>The video preview always stays dark so colors are judged correctly.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid grid-cols-3 gap-4" role="radiogroup" aria-label="Theme">
-          {themes.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="radio"
-              aria-checked={mode === t.id}
-              onClick={() => setMode(t.id)}
-              className="flex flex-col gap-2 text-left"
-              data-testid={`theme-${t.id}`}
-            >
-              <span className={cn('h-20 rounded-lg border', t.preview, mode === t.id && 'border-2 border-primary')} />
-              <span className="text-sm">{t.label}</span>
-            </button>
           ))}
-        </CardContent>
-      </Card>
-      <AiSettingsCard />
+        </nav>
+        <div className="flex min-w-0 flex-col gap-6">
+          <Outlet />
+        </div>
+      </div>
     </Page>
+  )
+}
+
+/** Title + description at the top of each settings page. */
+export function SettingsHeader({ title, description }: { title: string; description?: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h2 className="text-xl font-semibold">{title}</h2>
+      {description && <p className="text-sm text-muted-foreground">{description}</p>}
+    </div>
   )
 }

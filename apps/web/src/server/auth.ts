@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { organization } from 'better-auth/plugins'
+import { organization, twoFactor } from 'better-auth/plugins'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { eq } from 'drizzle-orm'
 import { createDb, schema } from './db'
@@ -22,7 +22,7 @@ function build() {
     emailAndPassword: { enabled: true, minPasswordLength: 10, autoSignIn: true },
     socialProviders: social,
     session: { cookieCache: { enabled: true, maxAge: 60 * 5 } },
-    plugins: [organization({ creatorRole: 'owner' }), tanstackStartCookies()],
+    plugins: [organization({ creatorRole: 'owner' }), twoFactor({ issuer: 'Frameloom' }), tanstackStartCookies()],
     databaseHooks: {
       session: {
         create: {

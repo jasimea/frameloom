@@ -3,9 +3,11 @@ import { AssetKind } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { GB, planOf } from '@/lib/plans'
 import { projectAccess } from './access.server'
+import { storageUsed } from './account.server'
 import { createDb, schema } from './db'
-import { HttpError, requireActor } from './guard'
+import { HttpError, requireActor, requireRole } from './guard'
 
 export const PART_SIZE = 10 * 1024 * 1024
 const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'file'
@@ -34,6 +36,8 @@ export const createAssetUpload = createServerFn({ method: 'POST' })
   )
   .handler(async ({ data }) => {
     const actor = await requireActor()
+    // Library uploads need edit rights; uploads into a project are checked by projectAccess below.
+    if (!data.projectId) requireRole(actor, 'editor')
     const { userId } = actor
     // Uploading into a project shared with you stores the media in that project's workspace.
     const workspaceId = data.projectId
@@ -45,6 +49,18 @@ export const createAssetUpload = createServerFn({ method: 'POST' })
       if (existing.workspaceId !== workspaceId || existing.uploaderId !== userId) throw new HttpError(403, 'Forbidden')
       return { uploadId: existing.uploadId, status: existing.status, partSize: PART_SIZE }
     }
+    // Storage is limited by the workspace's plan.
+    const ws = await db
+      .select({ plan: schema.organization.plan })
+      .from(schema.organization)
+      .where(eq(schema.organization.id, workspaceId))
+      .get()
+    const plan = planOf(ws?.plan)
+    if ((await storageUsed(workspaceId)) + data.size > plan.storageGb * GB)
+      throw new HttpError(
+        402,
+        `Your ${plan.name} plan includes ${plan.storageGb} GB of storage and it's full. Delete unused media in Settings → Storage, or upgrade.`,
+      )
     const r2Key = `media/${workspaceId}/${data.id}/${safeName(data.name)}`
     const mpu = await env.MEDIA.createMultipartUpload(r2Key, { httpMetadata: { contentType: data.mime } })
     await db.insert(schema.asset).values({

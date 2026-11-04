@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { aiMock as aiMockOn } from '@/features/ai-tools/common'
 import { cn } from '@/lib/utils'
+import { useComments } from './comments'
 import { useDoc, useEditor, useUI } from './context'
 
 const HEADER_W = 112
@@ -94,6 +95,7 @@ export function Timeline() {
   const strips = useUI((s) => s.strips)
   const peaks = useUI((s) => s.peaks)
   const scroller = useRef<HTMLDivElement>(null)
+  const { data: comments } = useComments()
   const headers = useRef<HTMLDivElement>(null)
   const [viewW, setViewW] = useState(800)
   const [snapLine, setSnapLine] = useState<number | null>(null)
@@ -381,6 +383,21 @@ export function Timeline() {
                 scrubbing.current = false
               }}
             >
+              {comments
+                ?.filter((c) => !c.resolved)
+                .map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    aria-label={`Comment at ${formatTime(c.timeUs)}: ${c.body.slice(0, 40)}`}
+                    title={`${c.author}: ${c.body}`}
+                    data-testid="comment-marker"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => ed.seek(c.timeUs)}
+                    className="absolute top-1 z-10 size-2.5 -translate-x-1/2 rounded-full border border-card bg-primary"
+                    style={{ left: x(c.timeUs) }}
+                  />
+                ))}
               {ticks.map((s) => (
                 <span
                   key={s}

@@ -11,7 +11,7 @@ import { createOpenRouterText } from '@tanstack/ai-openrouter'
 import { createFileRoute } from '@tanstack/react-router'
 import { editorToolDefs, type OpenRouterModel, SYSTEM_PROMPT } from '@/features/assistant/tools'
 import { availableModels, getAiSettings, mockAllowed, monthUsage, recordUsage } from '@/server/ai.server'
-import { HttpError, requireActor } from '@/server/guard'
+import { HttpError, requireEditor } from '@/server/guard'
 import { handle } from '@/server/http'
 
 const MAX_CONTEXT = 24_000
@@ -21,7 +21,7 @@ export const Route = createFileRoute('/api/ai/chat')({
     handlers: {
       POST: ({ request }) =>
         handle(async () => {
-          const actor = await requireActor(request)
+          const actor = await requireEditor(request)
           const params = await chatParamsFromRequestBody(await request.json())
           const props = params.forwardedProps as { context?: string; model?: string; mock?: boolean }
           const settings = await getAiSettings(actor.workspaceId)

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
+import { Route as TwoFactorRouteImport } from './routes/two-factor'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppBrandRouteImport } from './routes/_app/brand'
 import { Route as AppLibraryRouteImport } from './routes/_app/library'
@@ -20,13 +21,31 @@ import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSharedRouteImport } from './routes/_app/shared'
 import { Route as AppTemplatesRouteImport } from './routes/_app/templates'
 import { Route as EditProjectIdRouteImport } from './routes/edit.$projectId'
+import { Route as InviteIdRouteImport } from './routes/invite.$id'
+import { Route as ReviewTokenRouteImport } from './routes/review.$token'
 import { Route as AppAiDubRouteImport } from './routes/_app/ai/dub'
 import { Route as AppAiScriptRouteImport } from './routes/_app/ai/script'
 import { Route as AppAiShortsRouteImport } from './routes/_app/ai/shorts'
 import { Route as AppAiTranscriptRouteImport } from './routes/_app/ai/transcript'
+import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
+import { Route as AppSettingsAiRouteImport } from './routes/_app/settings/ai'
+import { Route as AppSettingsAppearanceRouteImport } from './routes/_app/settings/appearance'
+import { Route as AppSettingsBillingRouteImport } from './routes/_app/settings/billing'
+import { Route as AppSettingsIntegrationsRouteImport } from './routes/_app/settings/integrations'
+import { Route as AppSettingsMembersRouteImport } from './routes/_app/settings/members'
+import { Route as AppSettingsNotificationsRouteImport } from './routes/_app/settings/notifications'
+import { Route as AppSettingsPrivacyRouteImport } from './routes/_app/settings/privacy'
+import { Route as AppSettingsProfileRouteImport } from './routes/_app/settings/profile'
+import { Route as AppSettingsSecurityRouteImport } from './routes/_app/settings/security'
+import { Route as AppSettingsStorageRouteImport } from './routes/_app/settings/storage'
+import { Route as AppSettingsUsageRouteImport } from './routes/_app/settings/usage'
+import { Route as AppSettingsWorkspaceRouteImport } from './routes/_app/settings/workspace'
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiDevPlanRouteImport } from './routes/api/dev/plan'
+import { Route as ApiDevWebhookSinkRouteImport } from './routes/api/dev/webhook-sink'
 import { Route as ApiMediaAssetIdRouteImport } from './routes/api/media/$assetId'
+import { Route as ApiStripeWebhookRouteImport } from './routes/api/stripe/webhook'
 import { Route as ApiDevBrandSiteSplatRouteImport } from './routes/api/dev/brand-site.$'
 import { Route as ApiAiMockV1ChatCompletionsRouteImport } from './routes/api/ai/mock/v1/chat/completions'
 
@@ -42,6 +61,11 @@ const SignInRoute = SignInRouteImport.update({
 const SignUpRoute = SignUpRouteImport.update({
   id: '/sign-up',
   path: '/sign-up',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TwoFactorRoute = TwoFactorRouteImport.update({
+  id: '/two-factor',
+  path: '/two-factor',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -84,6 +108,16 @@ const EditProjectIdRoute = EditProjectIdRouteImport.update({
   path: '/edit/$projectId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InviteIdRoute = InviteIdRouteImport.update({
+  id: '/invite/$id',
+  path: '/invite/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReviewTokenRoute = ReviewTokenRouteImport.update({
+  id: '/review/$token',
+  path: '/review/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAiDubRoute = AppAiDubRouteImport.update({
   id: '/ai/dub',
   path: '/ai/dub',
@@ -104,6 +138,72 @@ const AppAiTranscriptRoute = AppAiTranscriptRouteImport.update({
   path: '/ai/transcript',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsAiRoute = AppSettingsAiRouteImport.update({
+  id: '/ai',
+  path: '/ai',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsAppearanceRoute = AppSettingsAppearanceRouteImport.update({
+  id: '/appearance',
+  path: '/appearance',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsBillingRoute = AppSettingsBillingRouteImport.update({
+  id: '/billing',
+  path: '/billing',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsIntegrationsRoute = AppSettingsIntegrationsRouteImport.update({
+  id: '/integrations',
+  path: '/integrations',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsMembersRoute = AppSettingsMembersRouteImport.update({
+  id: '/members',
+  path: '/members',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsNotificationsRoute =
+  AppSettingsNotificationsRouteImport.update({
+    id: '/notifications',
+    path: '/notifications',
+    getParentRoute: () => AppSettingsRoute,
+  } as any)
+const AppSettingsPrivacyRoute = AppSettingsPrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsProfileRoute = AppSettingsProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsSecurityRoute = AppSettingsSecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsStorageRoute = AppSettingsStorageRouteImport.update({
+  id: '/storage',
+  path: '/storage',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsUsageRoute = AppSettingsUsageRouteImport.update({
+  id: '/usage',
+  path: '/usage',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsWorkspaceRoute = AppSettingsWorkspaceRouteImport.update({
+  id: '/workspace',
+  path: '/workspace',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
 const ApiAiChatRoute = ApiAiChatRouteImport.update({
   id: '/api/ai/chat',
   path: '/api/ai/chat',
@@ -114,9 +214,24 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDevPlanRoute = ApiDevPlanRouteImport.update({
+  id: '/api/dev/plan',
+  path: '/api/dev/plan',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDevWebhookSinkRoute = ApiDevWebhookSinkRouteImport.update({
+  id: '/api/dev/webhook-sink',
+  path: '/api/dev/webhook-sink',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMediaAssetIdRoute = ApiMediaAssetIdRouteImport.update({
   id: '/api/media/$assetId',
   path: '/api/media/$assetId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
+  id: '/api/stripe/webhook',
+  path: '/api/stripe/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiDevBrandSiteSplatRoute = ApiDevBrandSiteSplatRouteImport.update({
@@ -135,41 +250,78 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
+  '/two-factor': typeof TwoFactorRoute
   '/brand': typeof AppBrandRoute
   '/library': typeof AppLibraryRoute
   '/projects': typeof AppProjectsRoute
-  '/settings': typeof AppSettingsRoute
+  '/settings': typeof AppSettingsRouteWithChildren
   '/shared': typeof AppSharedRoute
   '/templates': typeof AppTemplatesRoute
   '/edit/$projectId': typeof EditProjectIdRoute
+  '/invite/$id': typeof InviteIdRoute
+  '/review/$token': typeof ReviewTokenRoute
   '/ai/dub': typeof AppAiDubRoute
   '/ai/script': typeof AppAiScriptRoute
   '/ai/shorts': typeof AppAiShortsRoute
   '/ai/transcript': typeof AppAiTranscriptRoute
+  '/settings/ai': typeof AppSettingsAiRoute
+  '/settings/appearance': typeof AppSettingsAppearanceRoute
+  '/settings/billing': typeof AppSettingsBillingRoute
+  '/settings/integrations': typeof AppSettingsIntegrationsRoute
+  '/settings/members': typeof AppSettingsMembersRoute
+  '/settings/notifications': typeof AppSettingsNotificationsRoute
+  '/settings/privacy': typeof AppSettingsPrivacyRoute
+  '/settings/profile': typeof AppSettingsProfileRoute
+  '/settings/security': typeof AppSettingsSecurityRoute
+  '/settings/storage': typeof AppSettingsStorageRoute
+  '/settings/usage': typeof AppSettingsUsageRoute
+  '/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/dev/plan': typeof ApiDevPlanRoute
+  '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
+  '/settings/': typeof AppSettingsIndexRoute
   '/api/dev/brand-site/$': typeof ApiDevBrandSiteSplatRoute
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
+  '/two-factor': typeof TwoFactorRoute
   '/brand': typeof AppBrandRoute
   '/library': typeof AppLibraryRoute
   '/projects': typeof AppProjectsRoute
-  '/settings': typeof AppSettingsRoute
   '/shared': typeof AppSharedRoute
   '/templates': typeof AppTemplatesRoute
   '/edit/$projectId': typeof EditProjectIdRoute
+  '/invite/$id': typeof InviteIdRoute
+  '/review/$token': typeof ReviewTokenRoute
   '/': typeof AppIndexRoute
   '/ai/dub': typeof AppAiDubRoute
   '/ai/script': typeof AppAiScriptRoute
   '/ai/shorts': typeof AppAiShortsRoute
   '/ai/transcript': typeof AppAiTranscriptRoute
+  '/settings/ai': typeof AppSettingsAiRoute
+  '/settings/appearance': typeof AppSettingsAppearanceRoute
+  '/settings/billing': typeof AppSettingsBillingRoute
+  '/settings/integrations': typeof AppSettingsIntegrationsRoute
+  '/settings/members': typeof AppSettingsMembersRoute
+  '/settings/notifications': typeof AppSettingsNotificationsRoute
+  '/settings/privacy': typeof AppSettingsPrivacyRoute
+  '/settings/profile': typeof AppSettingsProfileRoute
+  '/settings/security': typeof AppSettingsSecurityRoute
+  '/settings/storage': typeof AppSettingsStorageRoute
+  '/settings/usage': typeof AppSettingsUsageRoute
+  '/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/dev/plan': typeof ApiDevPlanRoute
+  '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
+  '/settings': typeof AppSettingsIndexRoute
   '/api/dev/brand-site/$': typeof ApiDevBrandSiteSplatRoute
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
@@ -178,21 +330,40 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
+  '/two-factor': typeof TwoFactorRoute
   '/_app/brand': typeof AppBrandRoute
   '/_app/library': typeof AppLibraryRoute
   '/_app/projects': typeof AppProjectsRoute
-  '/_app/settings': typeof AppSettingsRoute
+  '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/shared': typeof AppSharedRoute
   '/_app/templates': typeof AppTemplatesRoute
   '/edit/$projectId': typeof EditProjectIdRoute
+  '/invite/$id': typeof InviteIdRoute
+  '/review/$token': typeof ReviewTokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/ai/dub': typeof AppAiDubRoute
   '/_app/ai/script': typeof AppAiScriptRoute
   '/_app/ai/shorts': typeof AppAiShortsRoute
   '/_app/ai/transcript': typeof AppAiTranscriptRoute
+  '/_app/settings/ai': typeof AppSettingsAiRoute
+  '/_app/settings/appearance': typeof AppSettingsAppearanceRoute
+  '/_app/settings/billing': typeof AppSettingsBillingRoute
+  '/_app/settings/integrations': typeof AppSettingsIntegrationsRoute
+  '/_app/settings/members': typeof AppSettingsMembersRoute
+  '/_app/settings/notifications': typeof AppSettingsNotificationsRoute
+  '/_app/settings/privacy': typeof AppSettingsPrivacyRoute
+  '/_app/settings/profile': typeof AppSettingsProfileRoute
+  '/_app/settings/security': typeof AppSettingsSecurityRoute
+  '/_app/settings/storage': typeof AppSettingsStorageRoute
+  '/_app/settings/usage': typeof AppSettingsUsageRoute
+  '/_app/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/dev/plan': typeof ApiDevPlanRoute
+  '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/stripe/webhook': typeof ApiStripeWebhookRoute
+  '/_app/settings/': typeof AppSettingsIndexRoute
   '/api/dev/brand-site/$': typeof ApiDevBrandSiteSplatRoute
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
@@ -202,6 +373,7 @@ export interface FileRouteTypes {
     | '/'
     | '/sign-in'
     | '/sign-up'
+    | '/two-factor'
     | '/brand'
     | '/library'
     | '/projects'
@@ -209,34 +381,70 @@ export interface FileRouteTypes {
     | '/shared'
     | '/templates'
     | '/edit/$projectId'
+    | '/invite/$id'
+    | '/review/$token'
     | '/ai/dub'
     | '/ai/script'
     | '/ai/shorts'
     | '/ai/transcript'
+    | '/settings/ai'
+    | '/settings/appearance'
+    | '/settings/billing'
+    | '/settings/integrations'
+    | '/settings/members'
+    | '/settings/notifications'
+    | '/settings/privacy'
+    | '/settings/profile'
+    | '/settings/security'
+    | '/settings/storage'
+    | '/settings/usage'
+    | '/settings/workspace'
     | '/api/ai/chat'
     | '/api/auth/$'
+    | '/api/dev/plan'
+    | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
+    | '/api/stripe/webhook'
+    | '/settings/'
     | '/api/dev/brand-site/$'
     | '/api/ai/mock/v1/chat/completions'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
     | '/sign-up'
+    | '/two-factor'
     | '/brand'
     | '/library'
     | '/projects'
-    | '/settings'
     | '/shared'
     | '/templates'
     | '/edit/$projectId'
+    | '/invite/$id'
+    | '/review/$token'
     | '/'
     | '/ai/dub'
     | '/ai/script'
     | '/ai/shorts'
     | '/ai/transcript'
+    | '/settings/ai'
+    | '/settings/appearance'
+    | '/settings/billing'
+    | '/settings/integrations'
+    | '/settings/members'
+    | '/settings/notifications'
+    | '/settings/privacy'
+    | '/settings/profile'
+    | '/settings/security'
+    | '/settings/storage'
+    | '/settings/usage'
+    | '/settings/workspace'
     | '/api/ai/chat'
     | '/api/auth/$'
+    | '/api/dev/plan'
+    | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
+    | '/api/stripe/webhook'
+    | '/settings'
     | '/api/dev/brand-site/$'
     | '/api/ai/mock/v1/chat/completions'
   id:
@@ -244,6 +452,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/sign-in'
     | '/sign-up'
+    | '/two-factor'
     | '/_app/brand'
     | '/_app/library'
     | '/_app/projects'
@@ -251,14 +460,32 @@ export interface FileRouteTypes {
     | '/_app/shared'
     | '/_app/templates'
     | '/edit/$projectId'
+    | '/invite/$id'
+    | '/review/$token'
     | '/_app/'
     | '/_app/ai/dub'
     | '/_app/ai/script'
     | '/_app/ai/shorts'
     | '/_app/ai/transcript'
+    | '/_app/settings/ai'
+    | '/_app/settings/appearance'
+    | '/_app/settings/billing'
+    | '/_app/settings/integrations'
+    | '/_app/settings/members'
+    | '/_app/settings/notifications'
+    | '/_app/settings/privacy'
+    | '/_app/settings/profile'
+    | '/_app/settings/security'
+    | '/_app/settings/storage'
+    | '/_app/settings/usage'
+    | '/_app/settings/workspace'
     | '/api/ai/chat'
     | '/api/auth/$'
+    | '/api/dev/plan'
+    | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
+    | '/api/stripe/webhook'
+    | '/_app/settings/'
     | '/api/dev/brand-site/$'
     | '/api/ai/mock/v1/chat/completions'
   fileRoutesById: FileRoutesById
@@ -267,10 +494,16 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
+  TwoFactorRoute: typeof TwoFactorRoute
   EditProjectIdRoute: typeof EditProjectIdRoute
+  InviteIdRoute: typeof InviteIdRoute
+  ReviewTokenRoute: typeof ReviewTokenRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiDevPlanRoute: typeof ApiDevPlanRoute
+  ApiDevWebhookSinkRoute: typeof ApiDevWebhookSinkRoute
   ApiMediaAssetIdRoute: typeof ApiMediaAssetIdRoute
+  ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
   ApiDevBrandSiteSplatRoute: typeof ApiDevBrandSiteSplatRoute
   ApiAiMockV1ChatCompletionsRoute: typeof ApiAiMockV1ChatCompletionsRoute
 }
@@ -296,6 +529,13 @@ declare module '@tanstack/react-router' {
       path: '/sign-up'
       fullPath: '/sign-up'
       preLoaderRoute: typeof SignUpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/two-factor': {
+      id: '/two-factor'
+      path: '/two-factor'
+      fullPath: '/two-factor'
+      preLoaderRoute: typeof TwoFactorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -354,6 +594,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EditProjectIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/invite/$id': {
+      id: '/invite/$id'
+      path: '/invite/$id'
+      fullPath: '/invite/$id'
+      preLoaderRoute: typeof InviteIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/review/$token': {
+      id: '/review/$token'
+      path: '/review/$token'
+      fullPath: '/review/$token'
+      preLoaderRoute: typeof ReviewTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/ai/dub': {
       id: '/_app/ai/dub'
       path: '/ai/dub'
@@ -382,6 +636,97 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAiTranscriptRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/settings/': {
+      id: '/_app/settings/'
+      path: '/'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof AppSettingsIndexRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/ai': {
+      id: '/_app/settings/ai'
+      path: '/ai'
+      fullPath: '/settings/ai'
+      preLoaderRoute: typeof AppSettingsAiRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/appearance': {
+      id: '/_app/settings/appearance'
+      path: '/appearance'
+      fullPath: '/settings/appearance'
+      preLoaderRoute: typeof AppSettingsAppearanceRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/billing': {
+      id: '/_app/settings/billing'
+      path: '/billing'
+      fullPath: '/settings/billing'
+      preLoaderRoute: typeof AppSettingsBillingRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/integrations': {
+      id: '/_app/settings/integrations'
+      path: '/integrations'
+      fullPath: '/settings/integrations'
+      preLoaderRoute: typeof AppSettingsIntegrationsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/members': {
+      id: '/_app/settings/members'
+      path: '/members'
+      fullPath: '/settings/members'
+      preLoaderRoute: typeof AppSettingsMembersRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/notifications': {
+      id: '/_app/settings/notifications'
+      path: '/notifications'
+      fullPath: '/settings/notifications'
+      preLoaderRoute: typeof AppSettingsNotificationsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/privacy': {
+      id: '/_app/settings/privacy'
+      path: '/privacy'
+      fullPath: '/settings/privacy'
+      preLoaderRoute: typeof AppSettingsPrivacyRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/profile': {
+      id: '/_app/settings/profile'
+      path: '/profile'
+      fullPath: '/settings/profile'
+      preLoaderRoute: typeof AppSettingsProfileRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/security': {
+      id: '/_app/settings/security'
+      path: '/security'
+      fullPath: '/settings/security'
+      preLoaderRoute: typeof AppSettingsSecurityRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/storage': {
+      id: '/_app/settings/storage'
+      path: '/storage'
+      fullPath: '/settings/storage'
+      preLoaderRoute: typeof AppSettingsStorageRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/usage': {
+      id: '/_app/settings/usage'
+      path: '/usage'
+      fullPath: '/settings/usage'
+      preLoaderRoute: typeof AppSettingsUsageRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/workspace': {
+      id: '/_app/settings/workspace'
+      path: '/workspace'
+      fullPath: '/settings/workspace'
+      preLoaderRoute: typeof AppSettingsWorkspaceRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
     '/api/ai/chat': {
       id: '/api/ai/chat'
       path: '/api/ai/chat'
@@ -396,11 +741,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/dev/plan': {
+      id: '/api/dev/plan'
+      path: '/api/dev/plan'
+      fullPath: '/api/dev/plan'
+      preLoaderRoute: typeof ApiDevPlanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/dev/webhook-sink': {
+      id: '/api/dev/webhook-sink'
+      path: '/api/dev/webhook-sink'
+      fullPath: '/api/dev/webhook-sink'
+      preLoaderRoute: typeof ApiDevWebhookSinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/media/$assetId': {
       id: '/api/media/$assetId'
       path: '/api/media/$assetId'
       fullPath: '/api/media/$assetId'
       preLoaderRoute: typeof ApiMediaAssetIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/stripe/webhook': {
+      id: '/api/stripe/webhook'
+      path: '/api/stripe/webhook'
+      fullPath: '/api/stripe/webhook'
+      preLoaderRoute: typeof ApiStripeWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/dev/brand-site/$': {
@@ -420,11 +786,47 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppSettingsRouteChildren {
+  AppSettingsAiRoute: typeof AppSettingsAiRoute
+  AppSettingsAppearanceRoute: typeof AppSettingsAppearanceRoute
+  AppSettingsBillingRoute: typeof AppSettingsBillingRoute
+  AppSettingsIntegrationsRoute: typeof AppSettingsIntegrationsRoute
+  AppSettingsMembersRoute: typeof AppSettingsMembersRoute
+  AppSettingsNotificationsRoute: typeof AppSettingsNotificationsRoute
+  AppSettingsPrivacyRoute: typeof AppSettingsPrivacyRoute
+  AppSettingsProfileRoute: typeof AppSettingsProfileRoute
+  AppSettingsSecurityRoute: typeof AppSettingsSecurityRoute
+  AppSettingsStorageRoute: typeof AppSettingsStorageRoute
+  AppSettingsUsageRoute: typeof AppSettingsUsageRoute
+  AppSettingsWorkspaceRoute: typeof AppSettingsWorkspaceRoute
+  AppSettingsIndexRoute: typeof AppSettingsIndexRoute
+}
+
+const AppSettingsRouteChildren: AppSettingsRouteChildren = {
+  AppSettingsAiRoute: AppSettingsAiRoute,
+  AppSettingsAppearanceRoute: AppSettingsAppearanceRoute,
+  AppSettingsBillingRoute: AppSettingsBillingRoute,
+  AppSettingsIntegrationsRoute: AppSettingsIntegrationsRoute,
+  AppSettingsMembersRoute: AppSettingsMembersRoute,
+  AppSettingsNotificationsRoute: AppSettingsNotificationsRoute,
+  AppSettingsPrivacyRoute: AppSettingsPrivacyRoute,
+  AppSettingsProfileRoute: AppSettingsProfileRoute,
+  AppSettingsSecurityRoute: AppSettingsSecurityRoute,
+  AppSettingsStorageRoute: AppSettingsStorageRoute,
+  AppSettingsUsageRoute: AppSettingsUsageRoute,
+  AppSettingsWorkspaceRoute: AppSettingsWorkspaceRoute,
+  AppSettingsIndexRoute: AppSettingsIndexRoute,
+}
+
+const AppSettingsRouteWithChildren = AppSettingsRoute._addFileChildren(
+  AppSettingsRouteChildren,
+)
+
 interface AppRouteChildren {
   AppBrandRoute: typeof AppBrandRoute
   AppLibraryRoute: typeof AppLibraryRoute
   AppProjectsRoute: typeof AppProjectsRoute
-  AppSettingsRoute: typeof AppSettingsRoute
+  AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppSharedRoute: typeof AppSharedRoute
   AppTemplatesRoute: typeof AppTemplatesRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -438,7 +840,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBrandRoute: AppBrandRoute,
   AppLibraryRoute: AppLibraryRoute,
   AppProjectsRoute: AppProjectsRoute,
-  AppSettingsRoute: AppSettingsRoute,
+  AppSettingsRoute: AppSettingsRouteWithChildren,
   AppSharedRoute: AppSharedRoute,
   AppTemplatesRoute: AppTemplatesRoute,
   AppIndexRoute: AppIndexRoute,
@@ -454,10 +856,16 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
+  TwoFactorRoute: TwoFactorRoute,
   EditProjectIdRoute: EditProjectIdRoute,
+  InviteIdRoute: InviteIdRoute,
+  ReviewTokenRoute: ReviewTokenRoute,
   ApiAiChatRoute: ApiAiChatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiDevPlanRoute: ApiDevPlanRoute,
+  ApiDevWebhookSinkRoute: ApiDevWebhookSinkRoute,
   ApiMediaAssetIdRoute: ApiMediaAssetIdRoute,
+  ApiStripeWebhookRoute: ApiStripeWebhookRoute,
   ApiDevBrandSiteSplatRoute: ApiDevBrandSiteSplatRoute,
   ApiAiMockV1ChatCompletionsRoute: ApiAiMockV1ChatCompletionsRoute,
 }

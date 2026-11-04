@@ -27,6 +27,7 @@ test('sidebar navigation reaches every section', async ({ page }) => {
 test('theme switches to light and persists after reload', async ({ page }) => {
   await signUp(page)
   await page.locator('aside').getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('link', { name: 'Appearance' }).click()
   await page.getByTestId('theme-light').click()
   await expect(page.locator('html')).toHaveClass(/light/)
   await page.reload()

@@ -6,7 +6,7 @@ import { and, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { mockAllowed } from './ai.server'
 import { createDb, schema } from './db'
-import { HttpError, requireActor } from './guard'
+import { HttpError, requireActor, requireEditor } from './guard'
 import { aiServices, completeJson } from './llm.server'
 import { insertProject } from './projects.server'
 import { uid } from './util'
@@ -68,7 +68,7 @@ export const findHighlights = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }): Promise<Highlight[]> => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     const found: Highlight[] = []
     if (data.phrases.at(-1)!.e < data.minSec)
       throw new HttpError(400, `The video is shorter than ${data.minSec} seconds. Pick a shorter length.`)
@@ -127,7 +127,7 @@ export const writeScript = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     const r = await completeJson({
       actor,
       feature: 'script',
@@ -155,7 +155,7 @@ export const translateLines = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     const out: string[] = []
     for (let i = 0; i < data.lines.length; i += 60) {
       const chunk = data.lines.slice(i, i + 60)
@@ -188,7 +188,7 @@ export const pickBroll = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     const rows = await createDb(env.DB)
       .select()
       .from(schema.asset)
@@ -234,7 +234,7 @@ export const writePostText = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     return completeJson({
       actor,
       feature: 'post-text',
@@ -300,7 +300,7 @@ export const synthesizeSpeech = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }): Promise<Asset> => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     let audio: { bytes: Uint8Array; mime: string; ext: string; duration: number }
     if (env.ELEVENLABS_API_KEY && !(data.mock && mockAllowed())) {
       const res = await fetch(
@@ -373,7 +373,7 @@ export const createProjectFromDoc = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const { userId, workspaceId } = await requireActor()
+    const { userId, workspaceId } = await requireEditor()
     const doc = parseProject(data.doc)
     const ids = Object.keys(doc.assets)
     if (ids.length) {

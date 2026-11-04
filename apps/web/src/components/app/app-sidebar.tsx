@@ -21,6 +21,7 @@ import type { AppSession } from '@/server/session'
 import { ActivityButton } from './activity'
 import { LogoMark } from './logo'
 import { aiToolsNav, workspaceNav } from './nav'
+import { NotificationBell } from './notifications'
 
 export function initials(name: string) {
   return (
@@ -96,6 +97,7 @@ function SidebarBody({ session, onNavigate }: { session: AppSession; onNavigate?
           <span className="flex-1 text-left">Search</span>
           <kbd className="rounded border border-border bg-muted px-1.5 font-mono text-[11px]">⌘K</kbd>
         </button>
+        <NotificationBell />
         <ActivityButton />
         <Button size="icon-sm" asChild aria-label="New project">
           <Link to="/projects" search={{ new: true }} onClick={onNavigate}>
@@ -212,6 +214,7 @@ export function MobileTopBar({ session }: { session: AppSession }) {
       </Button>
       <LogoMark />
       <span className="min-w-0 flex-1 truncate text-sm font-medium">{session.workspace?.name}</span>
+      <NotificationBell />
       <ActivityButton />
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="left" className="w-72 bg-sidebar p-0">

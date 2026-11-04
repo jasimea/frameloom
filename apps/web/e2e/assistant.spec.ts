@@ -118,7 +118,7 @@ test('usage is metered and the spending limit blocks the assistant', async ({ pa
   await ask(page, 'Make it 9:16')
   await expect(page.getByTestId('assistant-message').last()).toContainText('Done', { timeout: 60_000 })
 
-  await open(page, '/settings')
+  await open(page, '/settings/ai')
   const card = page.getByTestId('ai-settings')
   await expect(card).toContainText(/[1-9]\d* requests/)
   await page.getByLabel('Monthly spending limit (USD)').fill('0')

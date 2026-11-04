@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { BUILTIN_TEMPLATES, buildTemplateDoc, builtinTemplate, templateDuration } from '@/features/templates/builtin'
 import { projectAccess } from './access.server'
 import { createDb, schema } from './db'
-import { HttpError, requireActor } from './guard'
+import { HttpError, requireActor, requireEditor } from './guard'
 import { docKey, insertProject } from './projects.server'
 import { uid } from './util'
 
@@ -69,7 +69,7 @@ export const saveAsTemplate = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const actor = await requireActor()
+    const actor = await requireEditor()
     const { row, member } = await projectAccess(actor, data.projectId, 'view')
     if (!member) throw new HttpError(403, 'Only your workspace projects can become templates')
     const obj = await env.MEDIA.get(docKey(data.projectId))
@@ -100,7 +100,7 @@ export const startFromTemplate = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const { userId, workspaceId } = await requireActor()
+    const { userId, workspaceId } = await requireEditor()
     const id = uid()
     const b = builtinTemplate(data.templateId)
     if (b) {
@@ -132,7 +132,7 @@ export const startFromTemplate = createServerFn({ method: 'POST' })
 export const deleteTemplate = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
+    const { workspaceId } = await requireEditor()
     const t = await createDb(env.DB)
       .select()
       .from(schema.template)

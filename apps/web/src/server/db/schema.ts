@@ -21,7 +21,25 @@ export const user = sqliteTable('user', {
   image: text('image'),
   createdAt: ts('created_at').notNull().default(now),
   updatedAt: ts('updated_at').notNull().default(now),
+  twoFactorEnabled: integer('two_factor_enabled', { mode: 'boolean' }).default(false),
 })
+
+/** Better Auth two-factor plugin (TOTP secret + hashed backup codes). */
+export const twoFactor = sqliteTable(
+  'two_factor',
+  {
+    id: text('id').primaryKey(),
+    secret: text('secret').notNull(),
+    backupCodes: text('backup_codes').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    verified: integer('verified', { mode: 'boolean' }).default(true),
+    failedVerificationCount: integer('failed_verification_count').default(0),
+    lockedUntil: ts('locked_until'),
+  },
+  (t) => [index('two_factor_user_idx').on(t.userId), index('two_factor_secret_idx').on(t.secret)],
+)
 
 export const session = sqliteTable(
   'session',
@@ -80,6 +98,11 @@ export const organization = sqliteTable('organization', {
   logo: text('logo'),
   createdAt: ts('created_at').notNull().default(now),
   metadata: text('metadata'),
+  /** free | pro | team (kept in sync by the Stripe webhook). */
+  plan: text('plan').notNull().default('free'),
+  stripeCustomerId: text('stripe_customer_id'),
+  stripeSubscriptionId: text('stripe_subscription_id'),
+  planRenewsAt: ts('plan_renews_at'),
 })
 
 export const member = sqliteTable(
@@ -298,4 +321,92 @@ export const usageEvent = sqliteTable(
     createdAt: ts('created_at').notNull().default(now),
   },
   (t) => [index('usage_ws_created_idx').on(t.workspaceId, t.createdAt)],
+)
+
+// ── Review & collaboration ───────────────────────────────────────
+/** A secret link that lets anyone watch (and optionally comment on) a project without an account. */
+export const reviewLink = sqliteTable(
+  'review_link',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    token: text('token').notNull().unique(),
+    allowComments: integer('allow_comments', { mode: 'boolean' }).notNull().default(true),
+    expiresAt: ts('expires_at'),
+    revokedAt: ts('revoked_at'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    createdAt: ts('created_at').notNull().default(now),
+  },
+  (t) => [index('review_project_idx').on(t.projectId)],
+)
+
+export const comment = sqliteTable(
+  'comment',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    /** Signed-in author, or a guest name for review-link comments. */
+    authorId: text('author_id').references(() => user.id, { onDelete: 'set null' }),
+    guestName: text('guest_name'),
+    timeUs: integer('time_us').notNull().default(0),
+    body: text('body').notNull(),
+    resolved: integer('resolved', { mode: 'boolean' }).notNull().default(false),
+    createdAt: ts('created_at').notNull().default(now),
+  },
+  (t) => [index('comment_project_idx').on(t.projectId, t.createdAt)],
+)
+
+export const notification = sqliteTable(
+  'notification',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    href: text('href'),
+    readAt: ts('read_at'),
+    createdAt: ts('created_at').notNull().default(now),
+  },
+  (t) => [index('notification_user_idx').on(t.userId, t.createdAt)],
+)
+
+/** Per-user delivery choices per event kind (missing row = defaults). */
+export const notificationPref = sqliteTable(
+  'notification_pref',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    event: text('event').notNull(),
+    inApp: integer('in_app', { mode: 'boolean' }).notNull().default(true),
+    email: integer('email', { mode: 'boolean' }).notNull().default(true),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.event] })],
+)
+
+export const webhook = sqliteTable(
+  'webhook',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    url: text('url').notNull(),
+    secret: text('secret').notNull(),
+    /** JSON array of event names. */
+    events: text('events').notNull().default('[]'),
+    lastStatus: integer('last_status'),
+    lastAt: ts('last_at'),
+    createdAt: ts('created_at').notNull().default(now),
+  },
+  (t) => [index('webhook_ws_idx').on(t.workspaceId)],
 )

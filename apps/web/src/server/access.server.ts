@@ -21,7 +21,8 @@ export async function projectAccess(actor: Actor, projectId: string, need: Proje
   let access: ProjectAccess | null = null
   let member = false
   if (row.workspaceId === actor.workspaceId) {
-    access = 'edit'
+    // Viewers can watch and comment; everyone else in the workspace edits.
+    access = actor.role === 'viewer' ? 'view' : 'edit'
     member = true
   } else {
     const share = await db
