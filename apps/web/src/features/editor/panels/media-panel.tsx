@@ -1,9 +1,10 @@
 import { formatTime } from '@frameloom/engine'
-import { AlertTriangle, AudioLines, Layers, Loader2, Music, Plus, Upload, Volume1 } from 'lucide-react'
+import { AlertTriangle, AudioLines, Layers, Library, Loader2, Music, Plus, Upload, Volume1 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
+import { LibraryPicker } from '@/features/media/library-picker'
 import { cn } from '@/lib/utils'
 import { useDoc, useEditor, useUI } from '../context'
 
@@ -14,6 +15,7 @@ export function MediaPanel({ kind }: { kind: 'visual' | 'audio' }) {
   const uploads = useUI((s) => s.uploads)
   const input = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState(false)
+  const [picking, setPicking] = useState(false)
 
   const assets = Object.values(doc.assets).filter((a) => (kind === 'audio' ? a.kind === 'audio' : a.kind !== 'audio'))
   const failed = Object.values(uploads).filter((u) => u.status === 'error')
@@ -46,10 +48,30 @@ export function MediaPanel({ kind }: { kind: 'visual' | 'audio' }) {
     >
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold">{kind === 'audio' ? 'Audio' : 'Media'}</h2>
-        <Button size="xs" variant="secondary" onClick={() => input.current?.click()}>
-          <Upload />
-          Import
-        </Button>
+        <div className="flex gap-1.5">
+          {!ed.shared && (
+            <Button size="xs" variant="ghost" onClick={() => setPicking(true)} data-testid="from-library">
+              <Library />
+              Library
+            </Button>
+          )}
+          <Button size="xs" variant="secondary" onClick={() => input.current?.click()}>
+            <Upload />
+            Import
+          </Button>
+        </div>
+        <LibraryPicker
+          open={picking}
+          onOpenChange={setPicking}
+          kind={kind === 'audio' ? 'audio' : undefined}
+          kinds={kind === 'audio' ? ['audio'] : ['video', 'image']}
+          added={new Set(Object.keys(doc.assets))}
+          title={kind === 'audio' ? 'Add audio from the library' : 'Add media from the library'}
+          onPick={(a) => {
+            ed.addFromLibrary(a)
+            toast.success(`Added ${a.name}`)
+          }}
+        />
         <input
           ref={input}
           type="file"

@@ -18,7 +18,7 @@ import type {
 } from '@frameloom/schema'
 import { defaultTransform, US } from '@frameloom/schema'
 import { duckEnvelope } from './audio-analysis'
-import { clipExtras, newId, trackWithRoom } from './commands'
+import { clipExtras, insertAsset, newId, trackWithRoom } from './commands'
 import { DEFAULT_TRANSITION_US, keyValue, upsertKey } from './looks'
 import { clipEnd, findClip, frameUs, sortClips } from './timeline'
 
@@ -403,4 +403,128 @@ export function snapCutsToBeats(p: Project, beats: number[], opts: { every?: num
     changed++
   }
   return changed
+}
+
+// ── Brand kits ───────────────────────────────────────────────────
+export const BRAND_INTRO = 'Brand intro'
+export const BRAND_OUTRO = 'Brand outro'
+export const BRAND_WATERMARK = 'Brand watermark'
+
+export interface BrandApply {
+  kitId: string
+  name: string
+  colors: string[]
+  headingFont: string
+  bodyFont: string
+  voice?: string
+  caption?: { preset: Project['captionStyle']['preset']; highlight: string; color: string }
+  logo?: {
+    assetId: string
+    position: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+    opacity: number
+    /** Logo width as a fraction of the canvas width. */
+    size: number
+  } | null
+  introAssetId?: string | null
+  outroAssetId?: string | null
+}
+
+/**
+ * Apply a brand kit: caption style, fonts on titles, intro/outro bumpers on the main track and a
+ * logo watermark over the whole video. Re-applying replaces the previous brand elements.
+ * Assets must already be in `p.assets`. Returns what changed.
+ */
+export function applyBrand(p: Project, b: BrandApply) {
+  const changes: string[] = []
+  p.brand = {
+    kitId: b.kitId,
+    name: b.name,
+    colors: b.colors,
+    headingFont: b.headingFont,
+    bodyFont: b.bodyFont,
+    voice: b.voice ?? '',
+  }
+  if (b.caption) {
+    p.captionStyle = { ...p.captionStyle, ...b.caption }
+    changes.push('caption style')
+  }
+  let fonts = 0
+  for (const t of p.tracks)
+    for (const c of t.clips)
+      if (c.type === 'text') {
+        c.style.fontFamily = c.style.fontWeight >= 700 ? b.headingFont : b.bodyFont
+        fonts++
+      }
+  if (fonts) changes.push(`fonts on ${fonts} text${fonts > 1 ? 's' : ''}`)
+
+  // Remove previous bumpers (closing their gaps) and watermark.
+  const main = p.tracks.find((t) => t.kind === 'video')
+  const oldIntro = main?.clips.find((c) => c.name === BRAND_INTRO)
+  if (oldIntro) {
+    main!.clips = main!.clips.filter((c) => c !== oldIntro)
+    for (const t of p.tracks) for (const c of t.clips) if (c.start >= clipEnd(oldIntro)) c.start -= oldIntro.duration
+  }
+  if (main) main.clips = main.clips.filter((c) => c.name !== BRAND_OUTRO)
+  for (const t of p.tracks) t.clips = t.clips.filter((c) => c.name !== BRAND_WATERMARK)
+  p.tracks = p.tracks.filter((t) => !(t.name === 'Watermark' && !t.clips.length))
+
+  const bumper = (assetId: string, name: string, at: 'start' | 'end') => {
+    const a = p.assets[assetId]
+    if (!a || a.kind === 'audio' || !main) return false
+    const id = insertAsset(p, assetId, at === 'end' ? {} : { at: 0, trackId: main.id })
+    const clip = findClip(p, id)!.clip
+    clip.name = name
+    return true
+  }
+  if (b.introAssetId && p.assets[b.introAssetId] && main) {
+    const a = p.assets[b.introAssetId]!
+    const len = a.kind === 'image' ? DEFAULT_STICKER_DURATION : Math.max(frameUs(p.canvas.fps), a.duration)
+    for (const t of p.tracks) for (const c of t.clips) c.start += len
+    if (bumper(b.introAssetId, BRAND_INTRO, 'start')) changes.push('intro')
+  }
+  if (b.outroAssetId && bumper(b.outroAssetId, BRAND_OUTRO, 'end')) changes.push('outro')
+
+  if (b.logo && p.assets[b.logo.assetId]) {
+    const a = p.assets[b.logo.assetId]!
+    const total = Math.max(...p.tracks.flatMap((t) => t.clips.map(clipEnd)), 0)
+    if (total > 0) {
+      const { width: W, height: H } = p.canvas
+      const fit = Math.min(W / (a.width || 1), H / (a.height || 1))
+      const containW = (a.width || 1) * fit
+      const scale = (b.logo.size * W) / containW
+      const w = containW * scale
+      const h = (a.height || 1) * fit * scale
+      const margin = Math.min(W, H) * 0.045
+      const right = b.logo.position.endsWith('right')
+      const bottom = b.logo.position.startsWith('bottom')
+      let track = p.tracks.find((t) => t.name === 'Watermark')
+      if (!track) {
+        track = {
+          id: newId('trk'),
+          kind: 'overlay',
+          name: 'Watermark',
+          muted: false,
+          hidden: false,
+          locked: false,
+          clips: [],
+        }
+        // Above every other picture track, below text and captions.
+        const at = p.tracks.findIndex((t) => t.kind === 'text' || t.kind === 'caption' || t.kind === 'audio')
+        p.tracks.splice(at < 0 ? p.tracks.length : at, 0, track)
+      }
+      const id = insertAsset(p, b.logo.assetId, { at: 0, trackId: track.id, overlay: true })
+      const clip = findClip(p, id)!.clip as MediaClip
+      clip.name = BRAND_WATERMARK
+      clip.duration = total
+      clip.transform = {
+        x: Math.round((right ? 1 : -1) * (W / 2 - margin - w / 2)),
+        y: Math.round((bottom ? 1 : -1) * (H / 2 - margin - h / 2)),
+        scale,
+        rotation: 0,
+        opacity: b.logo.opacity,
+      }
+      changes.push('logo watermark')
+    }
+  }
+  return changes
 }

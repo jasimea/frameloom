@@ -18,7 +18,15 @@ import { createProject } from '@/server/projects'
 
 const shapes: Record<AspectKey, string> = { '9:16': 'h-10 w-6', '16:9': 'h-6 w-10', '1:1': 'size-8', '4:5': 'h-9 w-7' }
 
-export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+export function NewProjectDialog({
+  open,
+  onOpenChange,
+  folderId,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  folderId?: string
+}) {
   const navigate = useNavigate()
   const [name, setName] = useState('Untitled project')
   const [aspect, setAspect] = useState<AspectKey>('9:16')
@@ -28,7 +36,7 @@ export function NewProjectDialog({ open, onOpenChange }: { open: boolean; onOpen
     e.preventDefault()
     setBusy(true)
     try {
-      const { id } = await createProject({ data: { name, aspect } })
+      const { id } = await createProject({ data: { name, aspect, folderId: folderId ?? null } })
       onOpenChange(false)
       await navigate({ to: '/edit/$projectId', params: { projectId: id } })
     } catch (err) {

@@ -1,5 +1,13 @@
 import { sql } from 'drizzle-orm'
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import {
+  type AnySQLiteColumn,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core'
 
 const ts = (name: string) => integer(name, { mode: 'timestamp_ms' })
 const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
@@ -132,11 +140,102 @@ export const project = sqliteTable(
     thumbnail: text('thumbnail'),
     revision: integer('revision').notNull().default(0),
     status: text('status').notNull().default('draft'),
+    folderId: text('folder_id').references((): AnySQLiteColumn => folder.id, { onDelete: 'set null' }),
     createdAt: ts('created_at').notNull().default(now),
     updatedAt: ts('updated_at').notNull().default(now),
     deletedAt: ts('deleted_at'),
   },
-  (t) => [index('project_ws_updated_idx').on(t.workspaceId, t.updatedAt)],
+  (t) => [index('project_ws_updated_idx').on(t.workspaceId, t.updatedAt), index('project_folder_idx').on(t.folderId)],
+)
+
+// ── Organising & sharing ─────────────────────────────────────────
+export const folder = sqliteTable(
+  'folder',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    color: text('color').notNull().default('#f97316'),
+    createdAt: ts('created_at').notNull().default(now),
+  },
+  (t) => [index('folder_ws_idx').on(t.workspaceId)],
+)
+
+/** A project shared with someone outside (or inside) the workspace, by email. */
+export const projectShare = sqliteTable(
+  'project_share',
+  {
+    projectId: text('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    /** Filled in once the person signs in (or immediately if they already have an account). */
+    userId: text('user_id').references(() => user.id, { onDelete: 'cascade' }),
+    access: text('access').notNull().default('view'),
+    invitedBy: text('invited_by')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    createdAt: ts('created_at').notNull().default(now),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.email] }),
+    index('share_email_idx').on(t.email),
+    index('share_user_idx').on(t.userId),
+  ],
+)
+
+/** Which projects use which library assets (kept in sync on save). */
+export const assetUsage = sqliteTable(
+  'asset_usage',
+  {
+    assetId: text('asset_id')
+      .notNull()
+      .references(() => asset.id, { onDelete: 'cascade' }),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+  },
+  (t) => [primaryKey({ columns: [t.assetId, t.projectId] }), index('usage_project_idx').on(t.projectId)],
+)
+
+/** Workspace templates (built-in templates live in code). The document is in R2. */
+export const template = sqliteTable(
+  'template',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    category: text('category').notNull().default('Team'),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    durationUs: integer('duration_us').notNull().default(0),
+    thumbnail: text('thumbnail'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    createdAt: ts('created_at').notNull().default(now),
+  },
+  (t) => [index('template_ws_idx').on(t.workspaceId)],
+)
+
+export const brandKit = sqliteTable(
+  'brand_kit',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** JSON: everything else (colours, fonts, logo, caption style, watermark, intro/outro, voice). */
+    data: text('data').notNull().default('{}'),
+    createdAt: ts('created_at').notNull().default(now),
+    updatedAt: ts('updated_at').notNull().default(now),
+  },
+  (t) => [index('brand_ws_idx').on(t.workspaceId)],
 )
 
 export const asset = sqliteTable(
@@ -163,6 +262,8 @@ export const asset = sqliteTable(
     uploadId: text('upload_id'),
     status: text('status').notNull().default('uploading'),
     thumbnail: text('thumbnail'),
+    /** JSON string array of tags for library search. */
+    tags: text('tags').notNull().default('[]'),
     createdAt: ts('created_at').notNull().default(now),
   },
   (t) => [index('asset_ws_idx').on(t.workspaceId), index('asset_project_idx').on(t.projectId)],

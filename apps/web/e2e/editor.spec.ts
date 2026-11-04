@@ -170,8 +170,9 @@ test('projects: list, rename, duplicate and delete', async ({ page }) => {
     .filter({ hasText: '(copy)' })
     .getByRole('button', { name: /More actions/ })
     .click()
-  await page.getByRole('menuitem', { name: 'Delete' }).click()
-  await page.getByTestId('confirm-delete').click()
+  // Deleting moves to the trash (restorable), so there's no confirmation step.
+  await page.getByRole('menuitem', { name: 'Move to trash' }).click()
+  await expect(page.getByText('Moved 1 project to the trash')).toBeVisible()
   await expect(page.getByTestId('project-card')).toHaveCount(1)
 
   // Home shows it under Recent projects.

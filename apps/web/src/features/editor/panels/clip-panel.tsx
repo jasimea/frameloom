@@ -4,9 +4,11 @@ import { AlignCenter, AlignLeft, AlignRight, Copy, RotateCcw, Scissors, Trash2, 
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { BRAND_FONTS } from '@/features/brand/kit'
 import { cn } from '@/lib/utils'
 import { useDoc, useEditor, useUI } from '../context'
 import {
@@ -323,6 +325,8 @@ function TextFields({
   const [text, setText] = useState(clip.text)
   useEffect(() => setText(clip.text), [clip.text])
   const s = clip.style
+  const { doc } = useDoc()
+  const brandColors = (doc.brand?.colors ?? []).filter((c) => !SWATCHES.includes(c))
   return (
     <>
       <div className="grid gap-2">
@@ -339,6 +343,22 @@ function TextFields({
         />
       </div>
       <Section title="Style">
+        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+          <Label className="text-sm font-normal">Font</Label>
+          <Select value={s.fontFamily} onValueChange={(fontFamily) => commit('Font', { style: { fontFamily } })}>
+            <SelectTrigger size="sm" className="w-full" aria-label="Font">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[...new Set([s.fontFamily, ...BRAND_FONTS])].map((f) => (
+                <SelectItem key={f} value={f} style={{ fontFamily: f }}>
+                  {f.replace(' Variable', '')}
+                  {doc.brand && (f === doc.brand.headingFont || f === doc.brand.bodyFont) ? ' · brand' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <Slider
           label="Size"
           min={12}
@@ -382,7 +402,7 @@ function TextFields({
         <div className="flex flex-col gap-2">
           <span className="text-sm">Color</span>
           <div className="flex flex-wrap items-center gap-2">
-            {SWATCHES.map((c) => (
+            {[...brandColors, ...SWATCHES].map((c) => (
               <button
                 key={c}
                 type="button"

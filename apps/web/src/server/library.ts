@@ -1,0 +1,194 @@
+import { env } from 'cloudflare:workers'
+import type { Asset } from '@frameloom/schema'
+import { createServerFn } from '@tanstack/react-start'
+import { and, count, desc, eq, inArray, isNull, like, or } from 'drizzle-orm'
+import { z } from 'zod'
+import { createDb, schema } from './db'
+import { HttpError, requireActor } from './guard'
+
+export type LibraryAsset = Asset & {
+  thumbnail: string | null
+  tags: string[]
+  uses: number
+  createdAt: number
+}
+
+function parseTags(s: string): string[] {
+  try {
+    const v = JSON.parse(s)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+type AssetRow = typeof schema.asset.$inferSelect
+
+export function toAsset(r: AssetRow): Asset {
+  return {
+    id: r.id,
+    kind: r.kind as Asset['kind'],
+    name: r.name,
+    mime: r.mime,
+    size: r.size,
+    duration: r.durationUs,
+    width: r.width,
+    height: r.height,
+    hasAudio: r.hasAudio,
+    hasVideo: r.hasVideo,
+  }
+}
+
+/** Ready media in the active workspace, newest first, with how many projects use each. */
+export const listLibrary = createServerFn({ method: 'GET' })
+  .validator(
+    z
+      .object({
+        kind: z.enum(['video', 'audio', 'image']).optional(),
+        q: z.string().max(120).optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }): Promise<LibraryAsset[]> => {
+    const { workspaceId } = await requireActor()
+    const db = createDb(env.DB)
+    const where = [eq(schema.asset.workspaceId, workspaceId), eq(schema.asset.status, 'ready')]
+    if (data?.kind) where.push(eq(schema.asset.kind, data.kind))
+    const q = data?.q?.trim().toLowerCase().replace(/[%_"]/g, '')
+    if (q) where.push(or(like(schema.asset.name, `%${q}%`), like(schema.asset.tags, `%"${q}%`))!)
+    const rows = await db
+      .select()
+      .from(schema.asset)
+      .where(and(...where))
+      .orderBy(desc(schema.asset.createdAt))
+      .limit(500)
+    const uses = new Map<string, number>()
+    for (let i = 0; i < rows.length; i += 90) {
+      const counts = await db
+        .select({ assetId: schema.assetUsage.assetId, n: count() })
+        .from(schema.assetUsage)
+        .innerJoin(schema.project, eq(schema.project.id, schema.assetUsage.projectId))
+        .where(
+          and(
+            inArray(
+              schema.assetUsage.assetId,
+              rows.slice(i, i + 90).map((r) => r.id),
+            ),
+            isNull(schema.project.deletedAt),
+          ),
+        )
+        .groupBy(schema.assetUsage.assetId)
+      for (const c of counts) uses.set(c.assetId, c.n)
+    }
+    return rows.map((r) => ({
+      ...toAsset(r),
+      thumbnail: r.thumbnail,
+      tags: parseTags(r.tags),
+      uses: uses.get(r.id) ?? 0,
+      createdAt: r.createdAt.getTime(),
+    }))
+  })
+
+async function ownAsset(workspaceId: string, id: string) {
+  const a = await createDb(env.DB)
+    .select()
+    .from(schema.asset)
+    .where(and(eq(schema.asset.id, id), eq(schema.asset.workspaceId, workspaceId)))
+    .get()
+  if (!a) throw new HttpError(404, 'Asset not found')
+  return a
+}
+
+/** Projects (not in the trash) that use an asset. */
+async function usedBy(assetId: string) {
+  return createDb(env.DB)
+    .select({ id: schema.project.id, name: schema.project.name })
+    .from(schema.assetUsage)
+    .innerJoin(schema.project, eq(schema.project.id, schema.assetUsage.projectId))
+    .where(and(eq(schema.assetUsage.assetId, assetId), isNull(schema.project.deletedAt)))
+}
+
+export const getAssetDetail = createServerFn({ method: 'GET' })
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    const a = await ownAsset(workspaceId, data.id)
+    const uploader = await createDb(env.DB)
+      .select({ name: schema.user.name })
+      .from(schema.user)
+      .where(eq(schema.user.id, a.uploaderId))
+      .get()
+    return {
+      ...toAsset(a),
+      thumbnail: a.thumbnail,
+      tags: parseTags(a.tags),
+      createdAt: a.createdAt.getTime(),
+      uploader: uploader?.name ?? 'Unknown',
+      projects: await usedBy(a.id),
+    }
+  })
+
+const tag = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(1)
+  .max(32)
+  .regex(/^[\p{L}\p{N} _-]+$/u)
+
+export const updateAsset = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      id: z.string(),
+      name: z.string().trim().min(1).max(255).optional(),
+      tags: z.array(tag).max(20).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    await ownAsset(workspaceId, data.id)
+    await createDb(env.DB)
+      .update(schema.asset)
+      .set({
+        ...(data.name ? { name: data.name } : {}),
+        ...(data.tags ? { tags: JSON.stringify([...new Set(data.tags)]) } : {}),
+      })
+      .where(eq(schema.asset.id, data.id))
+  })
+
+/** Delete media from the library. Refused while projects still use it (so nothing breaks). */
+export const deleteAsset = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    const a = await ownAsset(workspaceId, data.id)
+    const projects = await usedBy(a.id)
+    if (projects.length)
+      throw new HttpError(
+        409,
+        `Used in ${projects.length} project${projects.length > 1 ? 's' : ''}: ${projects
+          .slice(0, 3)
+          .map((p) => p.name)
+          .join(', ')}. Remove it from them first.`,
+      )
+    await env.MEDIA.delete(a.r2Key)
+    await createDb(env.DB).delete(schema.asset).where(eq(schema.asset.id, a.id))
+  })
+
+/** Asset records for putting library media into a project document. */
+export const getLibraryAssets = createServerFn({ method: 'GET' })
+  .validator(z.object({ ids: z.array(z.string()).min(1).max(50) }))
+  .handler(async ({ data }): Promise<(Asset & { thumbnail: string | null })[]> => {
+    const { workspaceId } = await requireActor()
+    const rows = await createDb(env.DB)
+      .select()
+      .from(schema.asset)
+      .where(
+        and(
+          inArray(schema.asset.id, data.ids),
+          eq(schema.asset.workspaceId, workspaceId),
+          eq(schema.asset.status, 'ready'),
+        ),
+      )
+    return rows.map((r) => ({ ...toAsset(r), thumbnail: r.thumbnail }))
+  })

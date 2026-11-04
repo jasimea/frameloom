@@ -13,6 +13,7 @@ export class HttpError extends Error {
 export interface Actor {
   userId: string
   workspaceId: string
+  email: string
 }
 
 /** Resolve the signed-in user and active workspace from a Request or the current server-fn request. */
@@ -22,5 +23,5 @@ export async function requireActor(request?: Request): Promise<Actor> {
   if (!s) throw new HttpError(401, 'Please sign in')
   const workspaceId = (s.session as { activeOrganizationId?: string | null }).activeOrganizationId
   if (!workspaceId) throw new HttpError(403, 'No active workspace')
-  return { userId: s.user.id, workspaceId }
+  return { userId: s.user.id, workspaceId, email: s.user.email.toLowerCase() }
 }

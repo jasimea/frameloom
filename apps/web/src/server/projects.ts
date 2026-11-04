@@ -1,13 +1,15 @@
 import { env } from 'cloudflare:workers'
 import { ASPECTS, emptyProject, type Project, parseProject } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, lt, ne } from 'drizzle-orm'
 import { z } from 'zod'
+import { type ProjectAccess, projectAccess, sharedProjectIds, syncAssetUsage } from './access.server'
 import { createDb, schema } from './db'
 import { HttpError, requireActor } from './guard'
+import { docKey, folderIn, insertProject } from './projects.server'
 import { uid } from './util'
 
-const docKey = (id: string) => `projects/${id}/doc.json`
+export const TRASH_DAYS = 30
 
 export type ProjectSummary = {
   id: string
@@ -17,76 +19,119 @@ export type ProjectSummary = {
   durationUs: number
   thumbnail: string | null
   status: string
+  folderId: string | null
   updatedAt: number
+  deletedAt: number | null
 }
 
-async function ownedProject(workspaceId: string, id: string) {
-  const db = createDb(env.DB)
-  const row = await db
-    .select()
-    .from(schema.project)
-    .where(
-      and(eq(schema.project.id, id), eq(schema.project.workspaceId, workspaceId), isNull(schema.project.deletedAt)),
-    )
-    .get()
-  if (!row) throw new HttpError(404, 'Project not found')
-  return row
+const summaryCols = {
+  id: schema.project.id,
+  name: schema.project.name,
+  width: schema.project.width,
+  height: schema.project.height,
+  durationUs: schema.project.durationUs,
+  thumbnail: schema.project.thumbnail,
+  status: schema.project.status,
+  folderId: schema.project.folderId,
+  updatedAt: schema.project.updatedAt,
+  deletedAt: schema.project.deletedAt,
 }
+const toSummary = (r: {
+  id: string
+  name: string
+  width: number
+  height: number
+  durationUs: number
+  thumbnail: string | null
+  status: string
+  folderId: string | null
+  updatedAt: Date
+  deletedAt: Date | null
+}): ProjectSummary => ({ ...r, updatedAt: r.updatedAt.getTime(), deletedAt: r.deletedAt?.getTime() ?? null })
 
-export const listProjects = createServerFn({ method: 'GET' }).handler(async (): Promise<ProjectSummary[]> => {
-  const { workspaceId } = await requireActor()
+/** Projects in the active workspace. `folderId`: a folder, 'none' (unfiled) or undefined (all). */
+export const listProjects = createServerFn({ method: 'GET' })
+  .validator(
+    z
+      .object({
+        folderId: z.string().optional(),
+        trash: z.boolean().optional(),
+        q: z.string().max(120).optional(),
+        sort: z.enum(['updated', 'name', 'created']).optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }): Promise<ProjectSummary[]> => {
+    const { workspaceId } = await requireActor()
+    const db = createDb(env.DB)
+    const o = data ?? {}
+    if (o.trash) await purgeExpired(workspaceId)
+    const where = [
+      eq(schema.project.workspaceId, workspaceId),
+      o.trash ? isNotNull(schema.project.deletedAt) : isNull(schema.project.deletedAt),
+    ]
+    if (o.folderId === 'none') where.push(isNull(schema.project.folderId))
+    else if (o.folderId) where.push(eq(schema.project.folderId, o.folderId))
+    if (o.q?.trim()) where.push(like(schema.project.name, `%${o.q.trim().replace(/[%_]/g, '')}%`))
+    const order =
+      o.sort === 'name'
+        ? asc(schema.project.name)
+        : o.sort === 'created'
+          ? desc(schema.project.createdAt)
+          : o.trash
+            ? desc(schema.project.deletedAt)
+            : desc(schema.project.updatedAt)
+    const rows = await db
+      .select(summaryCols)
+      .from(schema.project)
+      .where(and(...where))
+      .orderBy(order)
+      .limit(500)
+    return rows.map(toSummary)
+  })
+
+/** Permanently remove projects that have been in the trash longer than TRASH_DAYS. */
+async function purgeExpired(workspaceId: string) {
   const db = createDb(env.DB)
-  const rows = await db
-    .select({
-      id: schema.project.id,
-      name: schema.project.name,
-      width: schema.project.width,
-      height: schema.project.height,
-      durationUs: schema.project.durationUs,
-      thumbnail: schema.project.thumbnail,
-      status: schema.project.status,
-      updatedAt: schema.project.updatedAt,
-    })
+  const cutoff = new Date(Date.now() - TRASH_DAYS * 86_400_000)
+  const old = await db
+    .select({ id: schema.project.id })
     .from(schema.project)
-    .where(and(eq(schema.project.workspaceId, workspaceId), isNull(schema.project.deletedAt)))
-    .orderBy(desc(schema.project.updatedAt))
-    .limit(200)
-  return rows.map((r) => ({ ...r, updatedAt: r.updatedAt.getTime() }))
-})
+    .where(and(eq(schema.project.workspaceId, workspaceId), lt(schema.project.deletedAt, cutoff)))
+  if (!old.length) return
+  await env.MEDIA.delete(old.map((p) => docKey(p.id)))
+  await db.delete(schema.project).where(
+    inArray(
+      schema.project.id,
+      old.map((p) => p.id),
+    ),
+  )
+}
 
 export const createProject = createServerFn({ method: 'POST' })
   .validator(
     z.object({
       name: z.string().trim().min(1).max(120).default('Untitled project'),
       aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...(keyof typeof ASPECTS)[]]).default('9:16'),
+      folderId: z.string().nullable().optional(),
     }),
   )
   .handler(async ({ data }) => {
     const { userId, workspaceId } = await requireActor()
     const id = uid()
     const doc = emptyProject(id, data.name, data.aspect)
-    await env.MEDIA.put(docKey(id), JSON.stringify(doc), { httpMetadata: { contentType: 'application/json' } })
-    await createDb(env.DB).insert(schema.project).values({
-      id,
-      workspaceId,
-      ownerId: userId,
-      name: data.name,
-      width: doc.canvas.width,
-      height: doc.canvas.height,
-      fps: doc.canvas.fps,
-    })
-    return { id }
+    return insertProject({ id, doc, userId, workspaceId, folderId: data.folderId ?? null })
   })
 
 export const getProject = createServerFn({ method: 'GET' })
   .validator(z.object({ id: z.string().min(1) }))
-  .handler(async ({ data }): Promise<{ doc: Project; revision: number }> => {
-    const { workspaceId } = await requireActor()
-    const row = await ownedProject(workspaceId, data.id)
+  .handler(async ({ data }): Promise<{ doc: Project; revision: number; access: ProjectAccess; shared: boolean }> => {
+    const actor = await requireActor()
+    const { row, access, member } = await projectAccess(actor, data.id, 'view')
     const obj = await env.MEDIA.get(docKey(data.id))
     if (!obj) throw new HttpError(404, 'Project file missing')
     const doc = parseProject(await obj.json())
-    return { doc, revision: row.revision }
+    return { doc, revision: row.revision, access, shared: !member }
   })
 
 export const saveProject = createServerFn({ method: 'POST' })
@@ -100,8 +145,8 @@ export const saveProject = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
-    const row = await ownedProject(workspaceId, data.id)
+    const actor = await requireActor()
+    const { row } = await projectAccess(actor, data.id, 'edit')
     if (row.revision !== data.baseRevision) {
       return { ok: false as const, revision: row.revision, reason: 'conflict' as const }
     }
@@ -122,14 +167,31 @@ export const saveProject = createServerFn({ method: 'POST' })
         ...(data.thumbnail !== undefined ? { thumbnail: data.thumbnail } : {}),
       })
       .where(eq(schema.project.id, data.id))
+    await syncAssetUsage(data.id, Object.keys(doc.assets))
     return { ok: true as const, revision }
   })
+
+/** Projects of the actor's workspace (for management actions; shares never grant these). */
+async function ownProjects(workspaceId: string, ids: string[], opts: { trashed?: boolean } = {}) {
+  const rows = await createDb(env.DB)
+    .select()
+    .from(schema.project)
+    .where(
+      and(
+        inArray(schema.project.id, ids),
+        eq(schema.project.workspaceId, workspaceId),
+        opts.trashed ? isNotNull(schema.project.deletedAt) : isNull(schema.project.deletedAt),
+      ),
+    )
+  if (rows.length !== ids.length) throw new HttpError(404, 'Project not found')
+  return rows
+}
 
 export const renameProject = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string(), name: z.string().trim().min(1).max(120) }))
   .handler(async ({ data }) => {
-    const { workspaceId } = await requireActor()
-    await ownedProject(workspaceId, data.id)
+    const actor = await requireActor()
+    await projectAccess(actor, data.id, 'edit')
     const obj = await env.MEDIA.get(docKey(data.id))
     if (obj) {
       const doc = parseProject(await obj.json())
@@ -142,36 +204,236 @@ export const renameProject = createServerFn({ method: 'POST' })
       .where(eq(schema.project.id, data.id))
   })
 
+const ids = z.array(z.string()).min(1).max(100)
+
+/** Move projects to the trash (restorable for TRASH_DAYS). */
+export const trashProjects = createServerFn({ method: 'POST' })
+  .validator(z.object({ ids }))
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    await ownProjects(workspaceId, data.ids)
+    await createDb(env.DB)
+      .update(schema.project)
+      .set({ deletedAt: new Date() })
+      .where(inArray(schema.project.id, data.ids))
+    return { count: data.ids.length }
+  })
+
+/** Back-compat single delete (= move to trash). */
 export const deleteProject = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
     const { workspaceId } = await requireActor()
-    await ownedProject(workspaceId, data.id)
+    await ownProjects(workspaceId, [data.id])
     await createDb(env.DB).update(schema.project).set({ deletedAt: new Date() }).where(eq(schema.project.id, data.id))
+  })
+
+export const restoreProjects = createServerFn({ method: 'POST' })
+  .validator(z.object({ ids }))
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    await ownProjects(workspaceId, data.ids, { trashed: true })
+    await createDb(env.DB)
+      .update(schema.project)
+      .set({ deletedAt: null, updatedAt: new Date() })
+      .where(inArray(schema.project.id, data.ids))
+    return { count: data.ids.length }
+  })
+
+/** Delete trashed projects for good (documents included). */
+export const purgeProjects = createServerFn({ method: 'POST' })
+  .validator(z.object({ ids }))
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    await ownProjects(workspaceId, data.ids, { trashed: true })
+    await env.MEDIA.delete(data.ids.map(docKey))
+    await createDb(env.DB).delete(schema.project).where(inArray(schema.project.id, data.ids))
+    return { count: data.ids.length }
+  })
+
+export const moveProjects = createServerFn({ method: 'POST' })
+  .validator(z.object({ ids, folderId: z.string().nullable() }))
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    await ownProjects(workspaceId, data.ids)
+    if (data.folderId) await folderIn(workspaceId, data.folderId)
+    await createDb(env.DB)
+      .update(schema.project)
+      .set({ folderId: data.folderId })
+      .where(inArray(schema.project.id, data.ids))
+    return { count: data.ids.length }
   })
 
 export const duplicateProject = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {
     const { userId, workspaceId } = await requireActor()
-    const row = await ownedProject(workspaceId, data.id)
+    const [row] = await ownProjects(workspaceId, [data.id])
     const obj = await env.MEDIA.get(docKey(data.id))
     if (!obj) throw new HttpError(404, 'Project file missing')
     const id = uid()
     const doc = parseProject(await obj.json())
     doc.id = id
-    doc.name = `${row.name} (copy)`
-    await env.MEDIA.put(docKey(id), JSON.stringify(doc))
-    await createDb(env.DB)
-      .insert(schema.project)
-      .values({
-        ...row,
-        id,
-        ownerId: userId,
-        name: doc.name,
-        revision: 0,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
+    doc.name = `${row!.name} (copy)`
+    return insertProject({
+      id,
+      doc,
+      userId,
+      workspaceId,
+      folderId: row!.folderId,
+      durationUs: row!.durationUs,
+      thumbnail: row!.thumbnail,
+    })
+  })
+
+// ── Folders ───────────────────────────────────────────────────────
+export type FolderSummary = { id: string; name: string; color: string; count: number }
+
+export const listFolders = createServerFn({ method: 'GET' }).handler(async (): Promise<FolderSummary[]> => {
+  const { workspaceId } = await requireActor()
+  const db = createDb(env.DB)
+  const folders = await db
+    .select()
+    .from(schema.folder)
+    .where(eq(schema.folder.workspaceId, workspaceId))
+    .orderBy(asc(schema.folder.name))
+  const counts = await db
+    .select({ folderId: schema.project.folderId, n: count() })
+    .from(schema.project)
+    .where(and(eq(schema.project.workspaceId, workspaceId), isNull(schema.project.deletedAt)))
+    .groupBy(schema.project.folderId)
+  const by = new Map(counts.map((c) => [c.folderId, c.n]))
+  return folders.map((f) => ({ id: f.id, name: f.name, color: f.color, count: by.get(f.id) ?? 0 }))
+})
+
+const folderBody = z.object({
+  name: z.string().trim().min(1).max(60),
+  color: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .default('#f97316'),
+})
+
+export const createFolder = createServerFn({ method: 'POST' })
+  .validator(folderBody)
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    const id = uid()
+    await createDb(env.DB).insert(schema.folder).values({ id, workspaceId, name: data.name, color: data.color })
     return { id }
   })
+
+export const updateFolder = createServerFn({ method: 'POST' })
+  .validator(folderBody.partial().extend({ id: z.string() }))
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    await folderIn(workspaceId, data.id)
+    const { id, ...patch } = data
+    await createDb(env.DB).update(schema.folder).set(patch).where(eq(schema.folder.id, id))
+  })
+
+/** Delete a folder; its projects stay (unfiled). */
+export const deleteFolder = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    await folderIn(workspaceId, data.id)
+    const db = createDb(env.DB)
+    await db.update(schema.project).set({ folderId: null }).where(eq(schema.project.folderId, data.id))
+    await db.delete(schema.folder).where(eq(schema.folder.id, data.id))
+  })
+
+// ── Sharing ───────────────────────────────────────────────────────
+export type ShareRow = { email: string; access: ProjectAccess; name: string | null; createdAt: number }
+
+export const listShares = createServerFn({ method: 'GET' })
+  .validator(z.object({ projectId: z.string() }))
+  .handler(async ({ data }): Promise<ShareRow[]> => {
+    const { workspaceId } = await requireActor()
+    await ownProjects(workspaceId, [data.projectId])
+    const rows = await createDb(env.DB)
+      .select({
+        email: schema.projectShare.email,
+        access: schema.projectShare.access,
+        name: schema.user.name,
+        createdAt: schema.projectShare.createdAt,
+      })
+      .from(schema.projectShare)
+      .leftJoin(schema.user, eq(schema.user.email, schema.projectShare.email))
+      .where(eq(schema.projectShare.projectId, data.projectId))
+      .orderBy(asc(schema.projectShare.createdAt))
+    return rows.map((r) => ({ ...r, access: r.access as ProjectAccess, createdAt: r.createdAt.getTime() }))
+  })
+
+/** Share with an email (creates or updates the access level). Only workspace members can share. */
+export const shareProject = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      projectId: z.string(),
+      email: z.string().trim().toLowerCase().email().max(200),
+      access: z.enum(['edit', 'view']),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const actor = await requireActor()
+    await ownProjects(actor.workspaceId, [data.projectId])
+    if (data.email === actor.email) throw new HttpError(400, 'You already have access to this project')
+    const db = createDb(env.DB)
+    const user = await db
+      .select({ id: schema.user.id })
+      .from(schema.user)
+      .where(eq(schema.user.email, data.email))
+      .get()
+    await db
+      .insert(schema.projectShare)
+      .values({
+        projectId: data.projectId,
+        email: data.email,
+        userId: user?.id ?? null,
+        access: data.access,
+        invitedBy: actor.userId,
+      })
+      .onConflictDoUpdate({
+        target: [schema.projectShare.projectId, schema.projectShare.email],
+        set: { access: data.access },
+      })
+    return { ok: true, existingUser: !!user }
+  })
+
+export const unshareProject = createServerFn({ method: 'POST' })
+  .validator(z.object({ projectId: z.string(), email: z.string().toLowerCase() }))
+  .handler(async ({ data }) => {
+    const { workspaceId } = await requireActor()
+    await ownProjects(workspaceId, [data.projectId])
+    await createDb(env.DB)
+      .delete(schema.projectShare)
+      .where(and(eq(schema.projectShare.projectId, data.projectId), eq(schema.projectShare.email, data.email)))
+  })
+
+export type SharedProject = ProjectSummary & { access: ProjectAccess; ownerName: string; workspaceName: string }
+
+export const listSharedWithMe = createServerFn({ method: 'GET' }).handler(async (): Promise<SharedProject[]> => {
+  const actor = await requireActor()
+  const shares = await sharedProjectIds(actor)
+  if (!shares.length) return []
+  const rows = await createDb(env.DB)
+    .select({ ...summaryCols, ownerName: schema.user.name, workspaceName: schema.organization.name })
+    .from(schema.project)
+    .innerJoin(schema.user, eq(schema.user.id, schema.project.ownerId))
+    .innerJoin(schema.organization, eq(schema.organization.id, schema.project.workspaceId))
+    .where(
+      and(
+        inArray(schema.project.id, shares.map((s) => s.projectId).slice(0, 90)),
+        isNull(schema.project.deletedAt),
+        ne(schema.project.workspaceId, actor.workspaceId),
+      ),
+    )
+    .orderBy(desc(schema.project.updatedAt))
+  const access = new Map(shares.map((s) => [s.projectId, s.access as ProjectAccess]))
+  return rows.map((r) => ({
+    ...toSummary(r),
+    access: access.get(r.id) ?? 'view',
+    ownerName: r.ownerName,
+    workspaceName: r.workspaceName,
+  }))
+})

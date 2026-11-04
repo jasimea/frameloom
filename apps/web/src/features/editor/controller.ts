@@ -32,11 +32,11 @@ import type { Asset, CaptionStyle, KeyframeProp, Project, Transcript } from '@fr
 import { del as idbDel, get as idbGet, set as idbSet } from 'idb-keyval'
 import { createStore } from 'zustand/vanilla'
 import { getTranscriber, type ModelKey, type TranscribeProgress } from '@/features/captions/transcriber'
+import { uploadAsset } from '@/features/media/uploader'
 import { focusPoint, prepareBackgroundRemoval, visionProcessors } from '@/features/vision/vision'
-import { createAssetUpload } from '@/server/assets'
 import { saveProject } from '@/server/projects'
 
-export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error' | 'conflict'
+export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error' | 'conflict' | 'view'
 
 export interface UploadState {
   assetId: string
@@ -117,13 +117,21 @@ export class EditorController {
   private lastThumbAt = 0
   private unsub: () => void
 
-  constructor(doc: Project, serverRevision: number) {
+  /** 'view' = shared with view access: edits stay local and are never saved. */
+  readonly access: 'edit' | 'view'
+  /** Opened through a share (not a member of the project's workspace). */
+  readonly shared: boolean
+
+  constructor(doc: Project, serverRevision: number, opts: { access?: 'edit' | 'view'; shared?: boolean } = {}) {
+    this.access = opts.access ?? 'edit'
+    this.shared = !!opts.shared
     this.history = new History(doc)
     this.revision = serverRevision
     this.savedRevision = this.history.revision
     this.frames = new FrameStore(this.resolve, { maxSize: 1280, processors: visionProcessors })
     this.unsub = this.history.subscribe(() => this.onDocChange())
     for (const a of Object.values(doc.assets)) void this.prepareAsset(a)
+    if (this.access === 'view') this.ui.setState({ save: 'view' })
   }
 
   get doc() {
@@ -219,44 +227,11 @@ export class EditorController {
   private async upload(file: File, asset: Asset, thumbnail: string | null) {
     try {
       this.setUpload(asset.id, { status: 'uploading', progress: 0 })
-      const res = await createAssetUpload({
-        data: {
-          id: asset.id,
-          projectId: this.doc.id,
-          kind: asset.kind,
-          name: asset.name,
-          mime: asset.mime,
-          size: asset.size,
-          durationUs: asset.duration,
-          width: asset.width,
-          height: asset.height,
-          hasAudio: asset.hasAudio,
-          hasVideo: asset.hasVideo,
-          thumbnail: thumbnail && thumbnail.length < 80_000 ? thumbnail : null,
-        },
+      await uploadAsset(file, asset, {
+        projectId: this.doc.id,
+        thumbnail,
+        onProgress: (progress) => this.setUpload(asset.id, { progress }),
       })
-      if (res.status === 'ready') {
-        this.setUpload(asset.id, { status: 'done', progress: 1 })
-        return
-      }
-      const parts: { partNumber: number; etag: string }[] = []
-      const total = Math.max(1, Math.ceil(file.size / res.partSize))
-      for (let i = 0; i < total; i++) {
-        const chunk = file.slice(i * res.partSize, (i + 1) * res.partSize)
-        const r = await fetch(`/api/media/${asset.id}?uploadId=${encodeURIComponent(res.uploadId!)}&part=${i + 1}`, {
-          method: 'PUT',
-          body: chunk,
-        })
-        if (!r.ok) throw new Error(`Upload failed (${r.status})`)
-        parts.push(await r.json())
-        this.setUpload(asset.id, { progress: (i + 1) / total })
-      }
-      const done = await fetch(`/api/media/${asset.id}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ uploadId: res.uploadId, parts }),
-      })
-      if (!done.ok) throw new Error(`Upload failed (${done.status})`)
       this.setUpload(asset.id, { status: 'done', progress: 1 })
     } catch (e) {
       this.setUpload(asset.id, { status: 'error', error: e instanceof Error ? e.message : 'Upload failed' })
@@ -317,7 +292,11 @@ export class EditorController {
           ? { fontSize: Math.round(this.doc.canvas.width * 0.055), fontWeight: 600 }
           : { fontSize: Math.round(this.doc.canvas.width * 0.04), fontWeight: 400 }
     const text = kind === 'heading' ? 'Your title' : kind === 'subheading' ? 'A subheading' : 'Body text'
-    const id = this.history.apply('Add text', (d) => cmd.addText(d, { text, at: this.ui.getState().time, style }))
+    const brand = this.doc.brand
+    const fontFamily = brand ? (kind === 'body' ? brand.bodyFont : brand.headingFont) : undefined
+    const id = this.history.apply('Add text', (d) =>
+      cmd.addText(d, { text, at: this.ui.getState().time, style: { ...style, ...(fontFamily ? { fontFamily } : {}) } }),
+    )
     this.select([id])
     void this.player?.renderExact()
   }
@@ -505,6 +484,81 @@ export class EditorController {
     return removed
   }
 
+  // ── Library & brand (phase 5) ───────────────────────────────────
+  /** Bring library assets into this project's document (and their thumbnails into the UI). */
+  private adopt(assets: (Asset & { thumbnail?: string | null })[], d: Project) {
+    for (const a of assets) {
+      const { thumbnail: _t, ...asset } = a
+      if (!d.assets[asset.id]) cmd.addAsset(d, asset)
+    }
+  }
+
+  private afterAdopt(assets: (Asset & { thumbnail?: string | null })[]) {
+    for (const a of assets) {
+      if (a.thumbnail && !this.ui.getState().thumbs[a.id])
+        this.ui.setState((u) => ({ thumbs: { ...u.thumbs, [a.id]: a.thumbnail! } }))
+      void this.prepareAsset(a)
+    }
+  }
+
+  /** Use a library asset in this project (optionally putting it on the timeline). */
+  addFromLibrary(asset: Asset & { thumbnail?: string | null }, toTimeline = true) {
+    const id = this.edit(`Add ${asset.name} from library`, (d) => {
+      this.adopt([asset], d)
+      return toTimeline
+        ? cmd.insertAsset(d, asset.id, asset.kind === 'audio' ? { at: this.ui.getState().time } : {})
+        : null
+    })
+    this.afterAdopt([asset])
+    if (id) this.select([id], false)
+    return id
+  }
+
+  /** Apply a brand kit (fetches its logo/intro/outro from the library first). */
+  async applyBrandKit(kit: {
+    id: string
+    name: string
+    data: {
+      colors: string[]
+      headingFont: string
+      bodyFont: string
+      voice: string
+      logoAssetId: string | null
+      introAssetId: string | null
+      outroAssetId: string | null
+      caption: { preset: CaptionStyle['preset']; highlight: string; color: string }
+      watermark: {
+        enabled: boolean
+        position: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+        opacity: number
+        size: number
+      }
+    }
+  }) {
+    const k = kit.data
+    const ids = [k.logoAssetId, k.introAssetId, k.outroAssetId].filter((x): x is string => !!x)
+    const { getLibraryAssets } = await import('@/server/library')
+    const assets = ids.length ? await getLibraryAssets({ data: { ids } }) : []
+    const has = (id: string | null) => !!id && assets.some((a) => a.id === id)
+    const changes = this.edit(`Apply brand kit ${kit.name}`, (d) => {
+      this.adopt(assets, d)
+      return cmd.applyBrand(d, {
+        kitId: kit.id,
+        name: kit.name,
+        colors: k.colors,
+        headingFont: k.headingFont,
+        bodyFont: k.bodyFont,
+        voice: k.voice,
+        caption: k.caption,
+        logo: k.watermark.enabled && has(k.logoAssetId) ? { assetId: k.logoAssetId!, ...k.watermark } : null,
+        introAssetId: has(k.introAssetId) ? k.introAssetId : null,
+        outroAssetId: has(k.outroAssetId) ? k.outroAssetId : null,
+      })
+    })
+    this.afterAdopt(assets)
+    return changes
+  }
+
   // ── Creative (phase 4) ──────────────────────────────────────────
   /** Set while an assistant tool runs, so its edits are labelled as AI changes. */
   aiActive = false
@@ -682,6 +736,10 @@ export class EditorController {
 
   // ── Autosave ────────────────────────────────────────────────────
   private onDocChange() {
+    if (this.access === 'view') {
+      if (!this.ui.getState().playing) void this.player?.renderExact()
+      return
+    }
     if (this.history.revision === this.savedRevision) return
     if (!this.ui.getState().playing) void this.player?.renderExact()
     this.ui.setState({ save: 'unsaved' })
@@ -690,6 +748,7 @@ export class EditorController {
   }
 
   async saveNow(): Promise<void> {
+    if (this.access === 'view') return
     if (this.saving) {
       await this.saving
       if (this.history.revision === this.savedRevision) return

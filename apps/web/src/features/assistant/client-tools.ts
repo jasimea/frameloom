@@ -73,6 +73,11 @@ export function describeProject(doc: Project, opts: { time: number; selection: s
     `Canvas ${doc.canvas.width}x${doc.canvas.height} (${aspectOf(doc.canvas)}), ${doc.canvas.fps} fps. Length ${s(dur)}s. Playhead ${s(opts.time)}s.` +
       (opts.selection.length ? ` Selected clips: ${opts.selection.join(', ')}.` : ''),
   )
+  if (doc.brand)
+    lines.push(
+      `Brand kit "${doc.brand.name}": colours ${doc.brand.colors.join(', ') || 'none'}; fonts ${doc.brand.headingFont} / ${doc.brand.bodyFont}.` +
+        (doc.brand.voice ? ` Brand voice (match it in any text you write): ${doc.brand.voice.slice(0, 400)}` : ''),
+    )
   lines.push('Tracks (bottom to top):')
   for (const t of doc.tracks) {
     if (t.kind === 'caption') {

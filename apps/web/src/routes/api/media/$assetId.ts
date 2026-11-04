@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers'
 import { createFileRoute } from '@tanstack/react-router'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { assetForWorkspace } from '@/server/assets.server'
+import { assetAccess } from '@/server/access.server'
 import { createDb, schema } from '@/server/db'
 import { HttpError, requireActor } from '@/server/guard'
 import { handle, parseRange } from '@/server/http'
@@ -18,8 +18,7 @@ export const Route = createFileRoute('/api/media/$assetId')({
       /** Stream an asset, honouring Range requests (needed for seeking). */
       GET: ({ request, params }) =>
         handle(async () => {
-          const { workspaceId } = await requireActor(request)
-          const a = await assetForWorkspace(params.assetId, workspaceId)
+          const a = await assetAccess(await requireActor(request), params.assetId, 'read')
           if (a.status !== 'ready') throw new HttpError(409, 'Upload not finished')
           const head = await env.MEDIA.head(a.r2Key)
           if (!head) throw new HttpError(404, 'File missing')
@@ -44,8 +43,7 @@ export const Route = createFileRoute('/api/media/$assetId')({
       /** Upload one part: PUT /api/media/:id?uploadId=…&part=N */
       PUT: ({ request, params }) =>
         handle(async () => {
-          const { workspaceId } = await requireActor(request)
-          const a = await assetForWorkspace(params.assetId, workspaceId)
+          const a = await assetAccess(await requireActor(request), params.assetId, 'write')
           const url = new URL(request.url)
           const uploadId = url.searchParams.get('uploadId')
           const part = Number(url.searchParams.get('part'))
@@ -61,8 +59,7 @@ export const Route = createFileRoute('/api/media/$assetId')({
       /** Finish the upload: POST { uploadId, parts } */
       POST: ({ request, params }) =>
         handle(async () => {
-          const { workspaceId } = await requireActor(request)
-          const a = await assetForWorkspace(params.assetId, workspaceId)
+          const a = await assetAccess(await requireActor(request), params.assetId, 'write')
           const body = completeBody.safeParse(await request.json())
           if (!body.success || body.data.uploadId !== a.uploadId) throw new HttpError(400, 'Bad completion request')
           const mpu = env.MEDIA.resumeMultipartUpload(a.r2Key, body.data.uploadId)

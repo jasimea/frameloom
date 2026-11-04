@@ -1,10 +1,11 @@
 import { type Asset, emptyProject, parseProject, US } from '@frameloom/schema'
 import { describe, expect, it } from 'vitest'
 import { activeRanges, detectBeats, duckEnvelope, envelopeAt, MIN_BEAT_CONFIDENCE } from './audio-analysis'
-import { addAsset, insertAsset, splitAt, trimStart } from './commands'
+import { addAsset, addText, insertAsset, splitAt, trimStart } from './commands'
 import {
   addEffect,
   addSticker,
+  applyBrand,
   applyReframe,
   clearDucking,
   duckMusic,
@@ -387,5 +388,64 @@ describe('subtitles', () => {
     expect(srt).toContain('1\n00:00:00,000 --> ')
     expect(srt).toContain('Hello world')
     expect(toSubtitles(h.doc, 'vtt').startsWith('WEBVTT')).toBe(true)
+  })
+})
+
+describe('brand kits', () => {
+  const logo: Asset = {
+    ...video('logo', 0),
+    kind: 'image',
+    duration: 0,
+    width: 400,
+    height: 200,
+    hasAudio: false,
+    hasVideo: false,
+  }
+  const intro: Asset = { ...video('intro', 2), name: 'intro.mp4' }
+  const kit = {
+    kitId: 'k1',
+    name: 'Acme',
+    colors: ['#7c3aed'],
+    headingFont: 'Impact',
+    bodyFont: 'Georgia',
+    caption: { preset: 'neon' as const, highlight: '#7c3aed', color: '#ffffff' },
+    logo: { assetId: 'logo', position: 'top-right' as const, opacity: 0.8, size: 0.2 },
+    introAssetId: 'intro',
+    outroAssetId: 'b',
+  }
+
+  it('adds intro, outro, watermark and fonts, and re-applying does not duplicate them', () => {
+    const h = setup()
+    h.apply('assets', (d) => {
+      addAsset(d, logo)
+      addAsset(d, intro)
+      insertAsset(d, 'a')
+      addText(d, { text: 'Title', at: US, style: { fontWeight: 800 } })
+    })
+    const changes = h.apply('brand', (d) => applyBrand(d, kit))
+    expect(changes).toEqual(['caption style', 'fonts on 1 text', 'intro', 'outro', 'logo watermark'])
+    const d = h.doc
+    const vids = main(h).clips
+    expect(vids.map((c) => [c.name, c.start])).toEqual([
+      ['Brand intro', 0],
+      ['a.mp4', 2 * US],
+      ['Brand outro', 12 * US],
+    ])
+    expect(d.tracks.find((t) => t.kind === 'text')!.clips[0]!.start).toBe(3 * US)
+    const wm = d.tracks.find((t) => t.name === 'Watermark')!.clips[0]!
+    expect(wm.duration).toBe(18 * US)
+    expect(wm.transform.opacity).toBe(0.8)
+    expect(wm.transform.x).toBeGreaterThan(0)
+    expect(wm.transform.y).toBeLessThan(0)
+    expect(d.captionStyle.preset).toBe('neon')
+    expect(d.brand?.headingFont).toBe('Impact')
+    const title = d.tracks.find((t) => t.kind === 'text')!.clips[0]!
+    expect(title.type === 'text' && title.style.fontFamily).toBe('Impact')
+
+    h.apply('again', (dd) => applyBrand(dd, kit))
+    expect(main(h).clips.map((c) => c.name)).toEqual(['Brand intro', 'a.mp4', 'Brand outro'])
+    expect(main(h).clips[1]!.start).toBe(2 * US)
+    expect(h.doc.tracks.filter((t) => t.name === 'Watermark')).toHaveLength(1)
+    expect(h.doc.tracks.find((t) => t.name === 'Watermark')!.clips).toHaveLength(1)
   })
 })

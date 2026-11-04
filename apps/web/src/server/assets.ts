@@ -3,6 +3,7 @@ import { AssetKind } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
+import { projectAccess } from './access.server'
 import { createDb, schema } from './db'
 import { HttpError, requireActor } from './guard'
 
@@ -32,11 +33,16 @@ export const createAssetUpload = createServerFn({ method: 'POST' })
     }),
   )
   .handler(async ({ data }) => {
-    const { userId, workspaceId } = await requireActor()
+    const actor = await requireActor()
+    const { userId } = actor
+    // Uploading into a project shared with you stores the media in that project's workspace.
+    const workspaceId = data.projectId
+      ? (await projectAccess(actor, data.projectId, 'edit')).row.workspaceId
+      : actor.workspaceId
     const db = createDb(env.DB)
     const existing = await db.select().from(schema.asset).where(eq(schema.asset.id, data.id)).get()
     if (existing) {
-      if (existing.workspaceId !== workspaceId) throw new HttpError(403, 'Forbidden')
+      if (existing.workspaceId !== workspaceId || existing.uploaderId !== userId) throw new HttpError(403, 'Forbidden')
       return { uploadId: existing.uploadId, status: existing.status, partSize: PART_SIZE }
     }
     const r2Key = `media/${workspaceId}/${data.id}/${safeName(data.name)}`

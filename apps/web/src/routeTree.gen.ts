@@ -27,6 +27,7 @@ import { Route as AppAiTranscriptRouteImport } from './routes/_app/ai/transcript
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiMediaAssetIdRouteImport } from './routes/api/media/$assetId'
+import { Route as ApiDevBrandSiteSplatRouteImport } from './routes/api/dev/brand-site.$'
 import { Route as ApiAiMockV1ChatCompletionsRouteImport } from './routes/api/ai/mock/v1/chat/completions'
 
 const AppRoute = AppRouteImport.update({
@@ -118,6 +119,11 @@ const ApiMediaAssetIdRoute = ApiMediaAssetIdRouteImport.update({
   path: '/api/media/$assetId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDevBrandSiteSplatRoute = ApiDevBrandSiteSplatRouteImport.update({
+  id: '/api/dev/brand-site/$',
+  path: '/api/dev/brand-site/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAiMockV1ChatCompletionsRoute =
   ApiAiMockV1ChatCompletionsRouteImport.update({
     id: '/api/ai/mock/v1/chat/completions',
@@ -143,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/dev/brand-site/$': typeof ApiDevBrandSiteSplatRoute
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRoutesByTo {
@@ -163,6 +170,7 @@ export interface FileRoutesByTo {
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/dev/brand-site/$': typeof ApiDevBrandSiteSplatRoute
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRoutesById {
@@ -185,6 +193,7 @@ export interface FileRoutesById {
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/dev/brand-site/$': typeof ApiDevBrandSiteSplatRoute
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRouteTypes {
@@ -207,6 +216,7 @@ export interface FileRouteTypes {
     | '/api/ai/chat'
     | '/api/auth/$'
     | '/api/media/$assetId'
+    | '/api/dev/brand-site/$'
     | '/api/ai/mock/v1/chat/completions'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -227,6 +237,7 @@ export interface FileRouteTypes {
     | '/api/ai/chat'
     | '/api/auth/$'
     | '/api/media/$assetId'
+    | '/api/dev/brand-site/$'
     | '/api/ai/mock/v1/chat/completions'
   id:
     | '__root__'
@@ -248,6 +259,7 @@ export interface FileRouteTypes {
     | '/api/ai/chat'
     | '/api/auth/$'
     | '/api/media/$assetId'
+    | '/api/dev/brand-site/$'
     | '/api/ai/mock/v1/chat/completions'
   fileRoutesById: FileRoutesById
 }
@@ -259,6 +271,7 @@ export interface RootRouteChildren {
   ApiAiChatRoute: typeof ApiAiChatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiMediaAssetIdRoute: typeof ApiMediaAssetIdRoute
+  ApiDevBrandSiteSplatRoute: typeof ApiDevBrandSiteSplatRoute
   ApiAiMockV1ChatCompletionsRoute: typeof ApiAiMockV1ChatCompletionsRoute
 }
 
@@ -390,6 +403,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMediaAssetIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/dev/brand-site/$': {
+      id: '/api/dev/brand-site/$'
+      path: '/api/dev/brand-site/$'
+      fullPath: '/api/dev/brand-site/$'
+      preLoaderRoute: typeof ApiDevBrandSiteSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/ai/mock/v1/chat/completions': {
       id: '/api/ai/mock/v1/chat/completions'
       path: '/api/ai/mock/v1/chat/completions'
@@ -438,6 +458,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAiChatRoute: ApiAiChatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiMediaAssetIdRoute: ApiMediaAssetIdRoute,
+  ApiDevBrandSiteSplatRoute: ApiDevBrandSiteSplatRoute,
   ApiAiMockV1ChatCompletionsRoute: ApiAiMockV1ChatCompletionsRoute,
 }
 export const routeTree = rootRouteImport

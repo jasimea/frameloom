@@ -360,6 +360,19 @@ export const Project = z.object({
   /** Keyed by asset id. */
   transcripts: z.record(z.string(), Transcript).default({}),
   captionStyle: CaptionStyle.default(defaultCaptionStyle),
+  /** Brand kit applied to this project (a snapshot, so the editor works offline). */
+  brand: z
+    .object({
+      kitId: z.string(),
+      name: z.string(),
+      colors: z.array(z.string()).default([]),
+      headingFont: z.string().default('Geist Variable'),
+      bodyFont: z.string().default('Geist Variable'),
+      /** How the brand talks (used by the AI assistant). */
+      voice: z.string().default(''),
+    })
+    .nullable()
+    .default(null),
   /** Detected beats per audio asset, in source µs. */
   beats: z.record(z.string(), z.array(z.number().int().nonnegative())).default({}),
 })
@@ -390,6 +403,7 @@ export function emptyProject(id: string, name: string, aspect: AspectKey = '9:16
     transcripts: {},
     captionStyle: defaultCaptionStyle(),
     beats: {},
+    brand: null,
     tracks: [
       { id: 'video-main', kind: 'video', name: 'Video', muted: false, hidden: false, locked: false, clips: [] },
       { id: 'text-1', kind: 'text', name: 'Text', muted: false, hidden: false, locked: false, clips: [] },

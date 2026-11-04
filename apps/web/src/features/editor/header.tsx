@@ -1,12 +1,34 @@
 import { renameProject } from '@frameloom/engine'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { AlertTriangle, Check, ChevronLeft, CloudUpload, Download, Loader2, Redo2, Undo2 } from 'lucide-react'
+import {
+  AlertTriangle,
+  Check,
+  ChevronLeft,
+  CloudUpload,
+  Download,
+  Eye,
+  Loader2,
+  Palette,
+  Redo2,
+  Undo2,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { toast } from 'sonner'
 import { LogoMark } from '@/components/app/logo'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { listBrandKits } from '@/server/brand'
 import { useDoc, useEditor, useUI } from './context'
 
 function SaveBadge() {
@@ -26,13 +48,72 @@ function SaveBadge() {
     unsaved: { icon: <span className="size-1.5 rounded-full bg-primary" />, text: 'Unsaved' },
     error: { icon: <AlertTriangle className="size-3 text-destructive" />, text: 'Save failed' },
     conflict: { icon: <AlertTriangle className="size-3 text-destructive" />, text: 'Changed elsewhere' },
+    view: { icon: <Eye className="size-3" />, text: 'View only' },
   } as const
   const m = map[save]
   return (
-    <Badge variant="outline" className="gap-1.5" data-testid="save-state" data-state={save}>
+    <Badge
+      variant="outline"
+      className="gap-1.5"
+      data-testid="save-state"
+      data-state={save}
+      title={save === 'view' ? 'You can look around and export, but changes are not saved.' : undefined}
+    >
       {m.icon}
       {m.text}
     </Badge>
+  )
+}
+
+/** Apply one of the workspace's brand kits to this project. */
+function BrandMenu() {
+  const ed = useEditor()
+  const { doc } = useDoc()
+  const { data: kits } = useQuery({ queryKey: ['brand-kits'], queryFn: () => listBrandKits(), enabled: !ed.shared })
+  if (ed.shared || ed.access === 'view') return null
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" data-testid="brand-menu">
+          <Palette />
+          <span className="hidden lg:inline">{doc.brand ? doc.brand.name : 'Brand'}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel>Apply a brand kit</DropdownMenuLabel>
+        {kits?.length ? (
+          kits.map((k) => (
+            <DropdownMenuItem
+              key={k.id}
+              onSelect={async () => {
+                try {
+                  const changes = await ed.applyBrandKit(k)
+                  toast.success(`Applied ${k.name}${changes.length ? `: ${changes.join(', ')}` : ''}`, {
+                    action: { label: 'Undo', onClick: () => ed.undo() },
+                  })
+                } catch (e) {
+                  toast.error(e instanceof Error ? e.message : 'Could not apply the brand kit')
+                }
+              }}
+            >
+              <span className="flex gap-0.5">
+                {k.data.colors.slice(0, 4).map((c) => (
+                  <span key={c} className="size-3 rounded-sm" style={{ background: c }} />
+                ))}
+              </span>
+              {k.name}
+              {doc.brand?.kitId === k.id && <Check className="ml-auto" />}
+            </DropdownMenuItem>
+          ))
+        ) : (
+          <DropdownMenuItem disabled>No brand kits yet</DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link to="/brand">Manage brand kits</Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -91,8 +172,13 @@ export function EditorHeader({ onExport }: { onExport: () => void }) {
   const { canUndo, canRedo, undoLabel, redoLabel } = useDoc()
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-sidebar px-2 md:px-4">
-      <Button variant="ghost" size="icon-sm" asChild aria-label="Back to projects">
-        <Link to="/projects">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        asChild
+        aria-label={ed.shared ? 'Back to shared with me' : 'Back to projects'}
+      >
+        <Link to={ed.shared ? '/shared' : '/projects'}>
           <ChevronLeft />
         </Link>
       </Button>
@@ -125,6 +211,7 @@ export function EditorHeader({ onExport }: { onExport: () => void }) {
         </Tooltip>
       </div>
       <div className="flex-1" />
+      <BrandMenu />
       <Button size="sm" onClick={onExport} data-testid="open-export">
         <Download />
         Export

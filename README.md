@@ -15,8 +15,8 @@ AI-first video editor for the browser. Edit video by talking to it.
 | 2 | Captions and transcript editing | ✅ Done |
 | 3 | AI assistant | ✅ Done |
 | 4 | Creative panels and effects | ✅ Done |
-| 5 | Workspace and assets | ⏳ Next |
-| 6 | AI tools | |
+| 5 | Workspace and assets | ✅ Done |
+| 6 | AI tools | ⏳ Next |
 | 7 | Accounts, billing, team, settings | |
 | 8 | Hardening and launch | |
 

@@ -37,7 +37,7 @@ function EditorRoute() {
   const [controller, setController] = useState<EditorController | null>(null)
   useEffect(() => {
     // Created in an effect so each mount (StrictMode mounts twice in dev) owns its controller.
-    const c = new EditorController(data.doc, data.revision)
+    const c = new EditorController(data.doc, data.revision, { access: data.access, shared: data.shared })
     ;(window as unknown as { __frameloom?: EditorController }).__frameloom = c
     setController(c)
     return () => {
