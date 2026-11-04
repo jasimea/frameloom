@@ -39,6 +39,15 @@ test('render image: headless Chrome renders a job to an H.264/AAC MP4 and exits'
   await page.getByRole('button', { name: 'Add tone.m4a to timeline' }).click()
   await expect(page.getByTestId('save-state')).toHaveAttribute('data-state', 'saved', { timeout: 30_000 })
 
+  // The audio (5 s) runs past the video (4 s); the export covers the whole timeline.
+  const expected = await page.evaluate(() => {
+    const doc = (
+      window as unknown as { __frameloom: { doc: { tracks: { clips: { start: number; duration: number }[] }[] } } }
+    ).__frameloom.doc
+    let end = 0
+    for (const t of doc.tracks) for (const c of t.clips) end = Math.max(end, c.start + c.duration)
+    return end / 1e6
+  })
   await page.getByTestId('open-export').click()
   await page.getByRole('radio', { name: 'Cloud' }).click()
   await page.getByRole('radio', { name: '720p' }).click()
@@ -68,7 +77,7 @@ test('render image: headless Chrome renders a job to an H.264/AAC MP4 and exits'
   expect(v?.codec).toBe('avc')
   expect(v?.displayWidth).toBe(720)
   expect(a?.codec).toBe('aac')
-  expect(Math.abs((await input.computeDuration()) - 4)).toBeLessThan(0.2)
+  expect(Math.abs((await input.computeDuration()) - expected)).toBeLessThan(0.15)
 
   // One job per container: the process exits, which stops the container.
   await expect.poll(() => sh(`docker inspect -f '{{.State.Running}}' ${NAME}`), { timeout: 30_000 }).toBe('false')
