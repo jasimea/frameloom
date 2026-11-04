@@ -5,6 +5,7 @@ import {
   AudioBufferSource,
   BufferTarget,
   CanvasSource,
+  canEncodeAudio,
   getFirstEncodableAudioCodec,
   getFirstEncodableVideoCodec,
   Mp4OutputFormat,
@@ -60,6 +61,24 @@ export class ExportCancelled extends Error {
   constructor() {
     super('Export cancelled')
   }
+}
+
+/**
+ * MP4s need AAC audio to play everywhere (iPhones, QuickTime, social uploads). Some browsers can't encode
+ * AAC with WebCodecs (Chrome on Linux, which the cloud render machines run, and Firefox), so load a
+ * WASM AAC encoder there, once, on first use.
+ */
+let aacReady: Promise<void> | null = null
+export function ensureAacEncoder() {
+  aacReady ??= (async () => {
+    if (await canEncodeAudio('aac')) return
+    const { registerAacEncoder } = await import('@mediabunny/aac-encoder')
+    registerAacEncoder()
+  })().catch((e) => {
+    aacReady = null
+    throw e
+  })
+  return aacReady
 }
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2)
@@ -137,6 +156,7 @@ export async function exportProject(p: Project, resolve: SourceResolver, o: Expo
       `This browser cannot encode ${width}×${height} video. Try a lower resolution or a recent Chrome, Edge or Safari.`,
     )
   const hasAudio = audibleClips(p).length > 0
+  if (hasAudio && !webm) await ensureAacEncoder()
   const audioCodec = hasAudio ? await getFirstEncodableAudioCodec(webm ? ['opus'] : ['aac', 'opus']) : null
 
   const target = o.writable ? new StreamTarget(o.writable, { chunked: true }) : new BufferTarget()
@@ -271,6 +291,7 @@ async function exportAudio(
   o.onProgress?.({ phase: 'audio', progress: 0, etaSec: null })
   const mixed = await mixAudio(p, resolve, durationSec, o.signal)
   if (!mixed) throw new Error('There is no audio on the timeline to export.')
+  await ensureAacEncoder()
   const aac = await getFirstEncodableAudioCodec(['aac'])
   const target = new BufferTarget()
   const output = new Output({

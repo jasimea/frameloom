@@ -165,6 +165,9 @@ importers:
       '@frameloom/schema':
         specifier: workspace:*
         version: link:../schema
+      '@mediabunny/aac-encoder':
+        specifier: 1.65.1
+        version: 1.65.1(mediabunny@1.65.1)
       gifenc:
         specifier: ^1.0.3
         version: 1.0.3
@@ -1161,6 +1164,11 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.9':
     resolution: {integrity: sha512-3Belt6tdc8bPgAtbcmdtNJlirVoTmEb5e2gC94PnkwEW9jI6CAHUeoG85tjWP5WquqfavoMtMwiG4P926ZKKuQ==}
+
+  '@mediabunny/aac-encoder@1.65.1':
+    resolution: {integrity: sha512-lhKI04oePfkGcsIic/cgaGQgO6ICcAz1v/dxTNnvpm8vI3I2lm3/8yVn/i1Kkrrnq4W+sU2uYVxPFsZAVW28/g==}
+    peerDependencies:
+      mediabunny: ^1.0.0
 
   '@mediapipe/tasks-vision@1.2.0':
     resolution: {integrity: sha512-7+dr9GbGyTtcuLh11wE5TOn4dNFRncIT9oAWs72620WX99KW5FfzF6rFJ/ChTgXG9vJ6dCiE9FrEEY4CnwPWKQ==}
@@ -4246,6 +4254,10 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  '@mediabunny/aac-encoder@1.65.1(mediabunny@1.65.1)':
+    dependencies:
+      mediabunny: 1.65.1
 
   '@mediapipe/tasks-vision@1.2.0': {}
 

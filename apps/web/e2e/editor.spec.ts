@@ -138,7 +138,8 @@ test('editor: import, build a timeline, edit, autosave, reload and export', asyn
   const a = await input.getPrimaryAudioTrack()
   expect(v?.displayWidth).toBe(480)
   expect(v?.displayHeight).toBe(854)
-  expect(a).not.toBeNull()
+  // AAC, so the file plays on iPhones and QuickTime (a WASM encoder fills in where the browser has none).
+  expect(a?.codec).toBe('aac')
   await expect(page.getByTestId('export-result')).toContainText('.mp4')
 })
 

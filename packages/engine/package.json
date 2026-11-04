@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@frameloom/schema": "workspace:*",
+    "@mediabunny/aac-encoder": "1.65.1",
     "gifenc": "^1.0.3",
     "immer": "11.2.9",
     "mediabunny": "1.65.1"

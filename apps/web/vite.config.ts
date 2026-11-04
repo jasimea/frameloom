@@ -37,7 +37,9 @@ export default defineConfig(({ command }) => ({
   server: { port: 3000, strictPort: true },
   define: { __ORT_VERSION__: JSON.stringify(ortVersion()) },
   // Pre-bundle heavy client deps so the dev server never reloads mid-session.
-  optimizeDeps: { include: ['mediabunny', '@huggingface/transformers', 'idb-keyval', 'zustand', 'immer'] },
+  optimizeDeps: {
+    include: ['mediabunny', '@mediabunny/aac-encoder', '@huggingface/transformers', 'idb-keyval', 'zustand', 'immer'],
+  },
   worker: { format: 'es', plugins: () => [dropOrtWasm()] },
   plugins: [
     cloudflare({
