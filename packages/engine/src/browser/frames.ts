@@ -1,6 +1,7 @@
 import type { Asset, Background, MediaClip } from '@frameloom/schema'
 import type { CanvasSink as CanvasSinkT, Input, WrappedCanvas } from 'mediabunny'
 import { CanvasSink } from 'mediabunny'
+import { LruBudget } from '../lru'
 import type { FrameImage } from '../render'
 import { openInput, type SourceResolver } from './media'
 
@@ -216,12 +217,36 @@ export interface FrameStoreOptions {
   maxSize?: number
   /** Processors for `background: remove` (chroma key is built in). */
   processors?: ProcessorFactory
+  /** Open video decoders kept at once (each holds a few decoded frames). Default 8. */
+  maxReaders?: number
+  /** Bytes of decoded still images kept. Default 256 MB. */
+  maxImageBytes?: number
+}
+
+const MB = 1024 * 1024
+
+/** Memory limits for the device: lower on phones and low-memory machines. */
+export function memoryLimits(): Required<Pick<FrameStoreOptions, 'maxReaders' | 'maxImageBytes'>> {
+  const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : undefined
+  const mem = nav?.deviceMemory ?? 8
+  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  if (mem <= 2) return { maxReaders: 3, maxImageBytes: 64 * MB }
+  if (mem <= 4 || coarse) return { maxReaders: 4, maxImageBytes: 128 * MB }
+  return { maxReaders: 8, maxImageBytes: 256 * MB }
+}
+
+const imageBytes = (img: FrameImage) => img.width * img.height * 4
+
+function release(v: FrameImage | Promise<FrameImage | null>) {
+  if (v instanceof Promise) return
+  const im = v.image as { close?: () => void }
+  if (typeof ImageBitmap !== 'undefined' && v.image instanceof ImageBitmap) im.close?.()
 }
 
 /** Decoded frames for every asset in a project: video readers, held stills and cached images. */
 export class FrameStore {
-  private videos = new Map<string, VideoReader>()
-  private images = new Map<string, FrameImage | Promise<FrameImage | null>>()
+  private videos: LruBudget<string, VideoReader>
+  private images: LruBudget<string, FrameImage | Promise<FrameImage | null>>
   private stills = new Map<string, FrameImage | Promise<FrameImage | null>>()
   private maxSize: number
   private processors?: ProcessorFactory
@@ -235,6 +260,14 @@ export class FrameStore {
     const o = typeof opts === 'number' ? { maxSize: opts } : opts
     this.maxSize = o.maxSize ?? 1280
     this.processors = o.processors
+    const limits = { ...memoryLimits(), ...o }
+    this.videos = new LruBudget(limits.maxReaders, (r) => r.dispose())
+    this.images = new LruBudget(limits.maxImageBytes, release)
+  }
+
+  /** What is held in memory right now (for diagnostics and tests). */
+  stats() {
+    return { readers: this.videos.size, imageBytes: this.images.cost, stills: this.stills.size }
   }
 
   private processor(bg: Background | null | undefined): FrameProcessor | null {
@@ -274,7 +307,7 @@ export class FrameStore {
           await process(bmp, bmp.width, bmp.height, target, 0)
           img = { image: target, width: bmp.width, height: bmp.height }
         }
-        this.images.set(key, img)
+        this.images.set(key, img, imageBytes(img))
         this.onReady?.()
         return img
       } catch {
@@ -341,17 +374,24 @@ export class FrameStore {
   }
 
   forget(assetId: string) {
-    for (const [k, r] of this.videos) {
-      if (k === assetId || k.startsWith(`${assetId}|`) || k.startsWith(`${assetId}#`)) {
-        r.dispose()
-        this.videos.delete(k)
-      }
+    const mine = (k: string) => k === assetId || k.startsWith(`${assetId}|`) || k.startsWith(`${assetId}#`)
+    for (const k of [...this.videos.keys()]) {
+      if (!mine(k)) continue
+      this.videos.get(k)?.dispose()
+      this.videos.delete(k)
     }
-    for (const m of [this.images, this.stills]) for (const k of [...m.keys()]) if (k.startsWith(assetId)) m.delete(k)
+    for (const k of [...this.images.keys()]) {
+      if (!mine(k)) continue
+      const v = this.images.get(k)
+      if (v) release(v)
+      this.images.delete(k)
+    }
+    for (const k of [...this.stills.keys()]) if (k.startsWith(assetId)) this.stills.delete(k)
   }
 
   dispose() {
     for (const r of this.videos.values()) r.dispose()
+    for (const v of this.images.values()) release(v)
     this.videos.clear()
     this.images.clear()
     this.stills.clear()

@@ -7,7 +7,12 @@ const BUILD = `frameloom-build-${VERSION}`
 const SHELL_FILES = ['/offline.html', '/favicon.svg', '/icons/icon-192.png']
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()))
+  event.waitUntil(
+    caches
+      .open(SHELL)
+      .then((c) => c.addAll(SHELL_FILES))
+      .then(() => self.skipWaiting()),
+  )
 })
 
 self.addEventListener('activate', (event) => {

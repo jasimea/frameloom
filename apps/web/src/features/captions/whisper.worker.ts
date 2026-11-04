@@ -2,6 +2,14 @@
 import { type AutomaticSpeechRecognitionPipeline, env, pipeline } from '@huggingface/transformers'
 
 env.allowLocalModels = false
+// The ONNX runtime wasm is too big to ship as a Workers asset (see vite.config.ts): load it
+// from jsDelivr at exactly the version bundled with this build.
+declare const __ORT_VERSION__: string
+const onnx = env.backends.onnx as { wasm?: { wasmPaths?: unknown } }
+if (onnx.wasm)
+  onnx.wasm.wasmPaths = {
+    wasm: `https://cdn.jsdelivr.net/npm/onnxruntime-web@${__ORT_VERSION__}/dist/ort-wasm-simd-threaded.asyncify.wasm`,
+  }
 
 type In = { type: 'run'; id: number; model: string; audio: Float32Array; language: string | null }
 export type WorkerOut =

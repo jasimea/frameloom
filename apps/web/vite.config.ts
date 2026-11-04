@@ -1,14 +1,43 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+
+/**
+ * On-device Whisper runs on onnxruntime-web, whose wasm (~26 MB) is over the 25 MiB limit for a
+ * Workers static asset. We load that one file from jsDelivr at the exact installed version (the
+ * CSP allows it) and keep it out of the build.
+ */
+function ortVersion() {
+  const transformers = createRequire(import.meta.url).resolve('@huggingface/transformers')
+  const root = transformers.slice(0, transformers.lastIndexOf('/@huggingface/transformers/'))
+  return (JSON.parse(readFileSync(join(root, 'onnxruntime-web/package.json'), 'utf8')) as { version: string }).version
+}
+
+const dropOrtWasm = (): Plugin => ({
+  name: 'frameloom:drop-ort-wasm',
+  apply: 'build',
+  generateBundle(_opts, bundle) {
+    for (const name of Object.keys(bundle)) if (/ort-wasm[^/]*\.wasm$/.test(name)) delete bundle[name]
+  },
+})
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
   server: { port: 3000, strictPort: true },
+  define: { __ORT_VERSION__: JSON.stringify(ortVersion()) },
   // Pre-bundle heavy client deps so the dev server never reloads mid-session.
   optimizeDeps: { include: ['mediabunny', '@huggingface/transformers', 'idb-keyval', 'zustand', 'immer'] },
-  worker: { format: 'es' },
-  plugins: [cloudflare({ viteEnvironment: { name: 'ssr' } }), tailwindcss(), tanstackStart(), viteReact()],
+  worker: { format: 'es', plugins: () => [dropOrtWasm()] },
+  plugins: [
+    cloudflare({ viteEnvironment: { name: 'ssr' } }),
+    tailwindcss(),
+    tanstackStart(),
+    viteReact(),
+    dropOrtWasm(),
+  ],
 })

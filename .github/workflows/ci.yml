@@ -37,6 +37,10 @@ jobs:
       - run: pnpm e2e
         env:
           CI: "true"
+      - name: Performance budgets (production build)
+        run: pnpm --filter web perf
+        env:
+          CI: "true"
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
