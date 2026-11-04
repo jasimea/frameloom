@@ -33,7 +33,7 @@ function JobRow({ j }: { j: Job }) {
           </Button>
         )}
       </div>
-      {j.status === 'running' && <Progress value={j.progress * 100} className="h-1" />}
+      {j.status === 'running' && <Progress aria-label="Job progress" value={j.progress * 100} className="h-1" />}
       {j.results && j.results.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pl-6">
           {j.results.slice(0, 6).map((r) => (

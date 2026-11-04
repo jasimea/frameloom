@@ -127,19 +127,26 @@ export function MediaPanel({ kind }: { kind: 'visual' | 'audio' }) {
               <button
                 type="button"
                 onClick={() => ed.addToTimeline(a.id)}
-                aria-label={`Add ${a.name} to timeline`}
                 className={cn(
                   'relative overflow-hidden rounded-lg border bg-muted text-left',
                   kind === 'audio' ? 'flex h-12 items-center gap-3 px-3' : 'h-[76px]',
                 )}
               >
+                {/* The accessible name is built from visible text in order (voice control users say what they see). */}
                 {kind === 'audio' ? (
                   <>
                     <Music className="size-4 text-track-music" />
-                    <span className="truncate text-sm">{a.name}</span>
+                    <span className="truncate text-sm">
+                      <span className="sr-only">Add </span>
+                      {a.name}
+                      <span className="sr-only"> to timeline </span>
+                    </span>
                   </>
                 ) : (
-                  thumbs[a.id] && <img src={thumbs[a.id]} alt="" className="size-full object-cover" />
+                  <>
+                    <span className="sr-only">Add {a.name} to timeline </span>
+                    {thumbs[a.id] && <img src={thumbs[a.id]} alt="" className="size-full object-cover" />}
+                  </>
                 )}
                 <span className="absolute right-1.5 bottom-1.5 rounded bg-black/65 px-1 font-mono text-[10px] text-white">
                   {a.kind === 'image' ? 'IMG' : formatTime(a.duration)}

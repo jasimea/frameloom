@@ -241,7 +241,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
               <p className="text-xs text-muted-foreground" data-testid="plan-export-note">
                 {plan.name} plan: up to {plan.maxExport}p
                 {plan.watermark ? ' with a small “Made with Frameloom” mark' : ''}.{' '}
-                <Link to="/settings/billing" className="text-primary-text hover:underline">
+                <Link to="/settings/billing" className="text-primary-text underline underline-offset-2">
                   Upgrade
                 </Link>{' '}
                 for 4K without it.
@@ -292,7 +292,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                   </span>
                   <span className="font-mono">{Math.round(phase.progress * 100)}%</span>
                 </div>
-                <Progress value={phase.progress * 100} />
+                <Progress aria-label="Export progress" value={phase.progress * 100} />
                 {phase.eta !== null && (
                   <span className="text-xs text-muted-foreground">About {Math.ceil(phase.eta)}s left</span>
                 )}

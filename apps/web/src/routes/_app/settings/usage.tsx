@@ -62,7 +62,7 @@ function Usage() {
           />
           <p className="text-sm text-muted-foreground">
             {data.projects} projects. Need more?{' '}
-            <Link to="/settings/billing" className="text-primary-text hover:underline">
+            <Link to="/settings/billing" className="text-primary-text underline underline-offset-2">
               Compare plans
             </Link>
           </p>

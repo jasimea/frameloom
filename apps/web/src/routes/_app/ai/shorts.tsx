@@ -208,7 +208,9 @@ function Shorts() {
                 Choose a podcast, interview, talk or stream recording (video or audio).
               </span>
             )}
-            {uploading !== null && <Progress value={uploading * 100} className="h-1 w-48" />}
+            {uploading !== null && (
+              <Progress aria-label="Upload progress" value={uploading * 100} className="h-1 w-48" />
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -321,7 +323,9 @@ function Shorts() {
             </span>
             {job.status === 'running' && <span className="font-mono text-xs">{Math.round(job.progress * 100)}%</span>}
           </div>
-          {job.status === 'running' && <Progress value={job.progress * 100} className="h-1.5" />}
+          {job.status === 'running' && (
+            <Progress aria-label="Finding highlights progress" value={job.progress * 100} className="h-1.5" />
+          )}
           {job.status === 'running' && (
             <span className="text-xs text-muted-foreground">
               Runs on this device. You can use other pages; progress stays in Activity.

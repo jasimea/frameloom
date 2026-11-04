@@ -119,7 +119,10 @@ function Review() {
         </Link>
       </header>
       <div className="grid flex-1 lg:grid-cols-[1fr_360px]">
-        <section className="flex min-w-0 flex-col items-center gap-4 bg-preview p-4 md:p-8" aria-label="Video">
+        <section
+          className="dark flex min-w-0 flex-col items-center gap-4 bg-preview p-4 text-foreground md:p-8"
+          aria-label="Video"
+        >
           <canvas
             ref={canvas}
             data-testid="review-canvas"

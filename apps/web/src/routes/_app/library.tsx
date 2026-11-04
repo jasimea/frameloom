@@ -156,7 +156,7 @@ function Library() {
               {u.error ? (
                 <span className="flex-1 text-destructive">{u.error}</span>
               ) : (
-                <Progress value={u.progress * 100} className="h-1.5 flex-1" />
+                <Progress aria-label="Upload progress" value={u.progress * 100} className="h-1.5 flex-1" />
               )}
               {u.error && (
                 <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={() => dismiss(u.id)}>

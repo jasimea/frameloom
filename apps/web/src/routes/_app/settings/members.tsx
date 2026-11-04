@@ -92,12 +92,12 @@ function Members() {
               {data.seats.used} of {data.seats.limit} seats used
             </span>
             {full && (
-              <Link to="/settings/billing" className="text-primary-text hover:underline">
+              <Link to="/settings/billing" className="text-primary-text underline underline-offset-2">
                 Upgrade for more seats
               </Link>
             )}
           </div>
-          <Progress value={(data.seats.used / data.seats.limit) * 100} className="h-1.5" />
+          <Progress aria-label="Seats used" value={(data.seats.used / data.seats.limit) * 100} className="h-1.5" />
         </CardContent>
       </Card>
 

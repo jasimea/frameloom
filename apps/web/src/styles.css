@@ -7,7 +7,8 @@
    Dark is the default; `.light` on <html> switches the palette. */
 @custom-variant dark (&:is(.dark *));
 
-:root {
+:root,
+.dark {
   --radius: 0.625rem;
   --background: #09090b;
   --foreground: #fafafa;
@@ -59,7 +60,7 @@
   --secondary: #f4f4f5;
   --secondary-foreground: #18181b;
   --muted: #f4f4f5;
-  --muted-foreground: #71717a;
+  --muted-foreground: #5f5f68;
   --accent: #f4f4f5;
   --accent-foreground: #18181b;
   --destructive: #dc2626;

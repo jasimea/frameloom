@@ -331,7 +331,9 @@ function ScriptToVideo() {
               <span className={job.status === 'error' ? 'text-sm text-destructive' : 'text-sm'}>
                 {job.status === 'error' ? job.error : job.stage}
               </span>
-              {job.status === 'running' && <Progress value={job.progress * 100} className="h-1.5" />}
+              {job.status === 'running' && (
+                <Progress aria-label="Video progress" value={job.progress * 100} className="h-1.5" />
+              )}
             </div>
           )}
         </section>

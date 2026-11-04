@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
 import { ChevronsUpDown, LogOut, Menu, Moon, Plus, Search, Settings, Sun } from 'lucide-react'
 import { useState } from 'react'
@@ -17,6 +18,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { authClient } from '@/lib/auth-client'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { getAiOverview } from '@/server/ai-settings'
 import type { AppSession } from '@/server/session'
 import { ActivityButton } from './activity'
 import { LogoMark } from './logo'
@@ -145,13 +147,7 @@ function SidebarBody({ session, onNavigate }: { session: AppSession; onNavigate?
       </nav>
 
       <div className="mt-auto flex flex-col gap-2">
-        <div className="flex flex-col gap-2 px-2 py-1">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">AI minutes</span>
-            <span className="font-mono tabular">0 / 10</span>
-          </div>
-          <Progress value={0} className="h-1 [&>div]:bg-ai" />
-        </div>
+        <AiBudget onNavigate={onNavigate} />
         <Link to="/settings" onClick={onNavigate} className={itemClass} activeProps={{ className: activeClass }}>
           <Settings />
           Settings
@@ -223,5 +219,36 @@ export function MobileTopBar({ session }: { session: AppSession }) {
         </SheetContent>
       </Sheet>
     </header>
+  )
+}
+
+const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`
+
+/** This month's AI spend against the workspace limit (same numbers as Settings → Usage). */
+function AiBudget({ onNavigate }: { onNavigate?: () => void }) {
+  const { data } = useQuery({ queryKey: ['ai-overview'], queryFn: () => getAiOverview(), staleTime: 60_000 })
+  if (!data) return <div className="h-[34px]" />
+  const spent = data.usage.costMicros / 10_000
+  const limit = data.monthlyLimitCents
+  const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 100
+  return (
+    <Link
+      to="/settings/usage"
+      onClick={onNavigate}
+      className="flex flex-col gap-2 rounded-lg px-2 py-1 hover:bg-sidebar-accent"
+      data-testid="ai-budget"
+    >
+      <span className="flex items-center justify-between text-xs">
+        <span className="text-muted-foreground">AI this month</span>
+        <span className="font-mono tabular">
+          {usd(spent)} / {usd(limit)}
+        </span>
+      </span>
+      <Progress
+        value={pct}
+        aria-label={`AI spending this month: ${usd(spent)} of ${usd(limit)}`}
+        className={cn('h-1', pct >= 90 ? '[&>div]:bg-destructive' : '[&>div]:bg-ai')}
+      />
+    </Link>
   )
 }

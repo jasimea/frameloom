@@ -93,7 +93,7 @@ export function AiSettingsCard() {
             </span>
             <span className="text-muted-foreground">{cap > 0 ? `${Math.round(pct)}%` : 'Paused'}</span>
           </div>
-          <Progress value={pct} className="h-2" />
+          <Progress aria-label="AI spending this month" value={pct} className="h-2" />
           <span className="text-xs text-muted-foreground">
             {(data.usage.inputTokens + data.usage.outputTokens).toLocaleString()} tokens. AI features pause when the
             limit is reached.

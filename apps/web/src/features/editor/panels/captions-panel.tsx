@@ -151,7 +151,7 @@ export function CaptionsPanel() {
               <span>{STAGE_LABEL[job.stage ?? 'audio']}</span>
               <span className="font-mono">{Math.round(job.progress * 100)}%</span>
             </div>
-            <Progress value={job.progress * 100} className="h-1 [&>div]:bg-ai" />
+            <Progress aria-label="Caption progress" value={job.progress * 100} className="h-1 [&>div]:bg-ai" />
             <span className="text-xs text-muted-foreground">Runs on your device. Nothing is uploaded.</span>
           </div>
         )}

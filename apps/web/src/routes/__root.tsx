@@ -2,6 +2,7 @@ import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRouteWithContext, HeadContent, Scripts } from '@tanstack/react-router'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useServiceWorker } from '@/lib/pwa'
 import { THEME_INIT_SCRIPT, ThemeProvider } from '@/lib/theme'
 import { type AppSession, getAppSession } from '@/server/session'
 import appCss from '../styles.css?url'
@@ -20,10 +21,16 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       { name: 'theme-color', content: '#09090b' },
       { title: 'Frameloom' },
       { name: 'description', content: 'Edit video by talking to it.' },
+      { name: 'apple-mobile-web-app-capable', content: 'yes' },
+      { name: 'mobile-web-app-capable', content: 'yes' },
+      { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' },
+      { name: 'apple-mobile-web-app-title', content: 'Frameloom' },
     ],
     links: [
       { rel: 'stylesheet', href: appCss },
       { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+      { rel: 'manifest', href: '/manifest.webmanifest' },
+      { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
     ],
   }),
   shellComponent: RootDocument,
@@ -31,6 +38,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { queryClient } = Route.useRouteContext()
+  useServiceWorker()
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>

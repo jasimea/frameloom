@@ -148,7 +148,7 @@ export function Preview() {
   const aspect = aspectOf(doc.canvas)
 
   return (
-    <section aria-label="Preview" className="flex min-h-0 flex-1 flex-col bg-preview">
+    <section aria-label="Preview" className="dark flex min-h-0 flex-1 flex-col bg-preview text-foreground">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
         <Select
           value={aspect === 'custom' ? undefined : aspect}
