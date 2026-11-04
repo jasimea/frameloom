@@ -5,6 +5,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ImagePlus, Loader2, Mic, MicOff, Music, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { z } from 'zod'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { Page, PageHeader } from '@/components/app/page'
@@ -23,7 +24,15 @@ import { aiCapabilities, createProjectFromDoc, synthesizeSpeech, writeScript } f
 import { listBrandKits } from '@/server/brand'
 import { getLibraryAssets, listLibrary } from '@/server/library'
 
+const LENGTHS = ['15', '30', '60', '90'] as const
+
 export const Route = createFileRoute('/_app/ai/script')({
+  // Home's "Generate draft" hands over the idea, length and shape.
+  validateSearch: z.object({
+    prompt: z.string().max(2000).optional(),
+    seconds: z.enum(LENGTHS).optional(),
+    aspect: z.enum(Object.keys(ASPECTS) as [AspectKey, ...AspectKey[]]).optional(),
+  }),
   head: () => ({ meta: [{ title: 'Script to video · Frameloom' }] }),
   component: ScriptToVideo,
 })
@@ -41,9 +50,10 @@ function ScriptToVideo() {
   const { jobs } = useJobs()
   const job = jobs.find((j) => j.id === s.jobId)
   const running = job?.status === 'running'
-  const [prompt, setPrompt] = useState('')
-  const [seconds, setSeconds] = useState('30')
-  const [aspect, setAspect] = useState<AspectKey>('9:16')
+  const search = Route.useSearch()
+  const [prompt, setPrompt] = useState(search.prompt ?? '')
+  const [seconds, setSeconds] = useState<string>(search.seconds ?? '30')
+  const [aspect, setAspect] = useState<AspectKey>(search.aspect ?? '9:16')
   const [kitId, setKitId] = useState('none')
   const [voice, setVoice] = useState(true)
   const [music, setMusic] = useState<Media | null>(null)
@@ -141,7 +151,7 @@ function ScriptToVideo() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {['15', '30', '60', '90'].map((n) => (
+                {LENGTHS.map((n) => (
                   <SelectItem key={n} value={n}>
                     {n} seconds
                   </SelectItem>

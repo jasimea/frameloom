@@ -1,3 +1,4 @@
+import { reportError } from './errors.server'
 import { HttpError } from './guard'
 
 export async function handle(fn: () => Promise<Response>): Promise<Response> {
@@ -5,7 +6,7 @@ export async function handle(fn: () => Promise<Response>): Promise<Response> {
     return await fn()
   } catch (e) {
     if (e instanceof HttpError) return Response.json({ error: e.message }, { status: e.status })
-    console.error(e)
+    reportError(e, { source: 'server' })
     return Response.json({ error: 'Internal error' }, { status: 500 })
   }
 }

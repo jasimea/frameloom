@@ -4,6 +4,8 @@ import { AppSidebar, MobileTopBar } from '@/components/app/app-sidebar'
 export const Route = createFileRoute('/_app')({
   beforeLoad: ({ context, location }) => {
     if (!context.session) {
+      // Visitors to the front door see what Frameloom is; deep links go to sign-in and come back.
+      if (location.pathname === '/') throw redirect({ to: '/welcome' })
       throw redirect({ to: '/sign-in', search: { redirect: location.href } })
     }
     return { session: context.session }

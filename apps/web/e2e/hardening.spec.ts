@@ -91,3 +91,32 @@ test('daily maintenance empties trash older than 30 days, and only that', async 
   await page.getByRole('link', { name: 'All projects' }).click()
   await expect(page.getByTestId('project-card')).toHaveCount(1)
 })
+
+test('uncaught browser errors are reported once each', async ({ page }) => {
+  // Use the fetch fallback: Playwright cannot read sendBeacon bodies.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'sendBeacon', { value: undefined }))
+  await open(page, '/sign-in')
+  const reports: string[] = []
+  page.on('request', (r) => {
+    if (r.url().endsWith('/api/errors')) reports.push(r.postData() ?? '')
+  })
+  const response = page.waitForResponse((r) => r.url().endsWith('/api/errors'))
+  await page.evaluate(() => {
+    setTimeout(() => {
+      throw new TypeError('probe: something broke')
+    })
+    setTimeout(() => {
+      throw new TypeError('probe: something broke')
+    })
+  })
+  expect((await response).status()).toBe(204)
+  await page.waitForTimeout(500)
+  expect(reports).toHaveLength(1)
+  expect(JSON.parse(reports[0]!)).toMatchObject({
+    name: 'TypeError',
+    message: 'probe: something broke',
+    url: '/sign-in',
+  })
+  // Junk is refused.
+  expect((await page.request.post('/api/errors', { data: { nope: 1 } })).status()).toBe(400)
+})

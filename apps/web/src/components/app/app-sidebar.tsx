@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouter } from '@tanstack/react-router'
-import { ChevronsUpDown, LogOut, Menu, Moon, Plus, Search, Settings, Sun } from 'lucide-react'
+import { ChevronsUpDown, CircleHelp, LogOut, Menu, Moon, Plus, Search, Settings, Sun } from 'lucide-react'
 import { useState } from 'react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -151,6 +151,10 @@ function SidebarBody({ session, onNavigate }: { session: AppSession; onNavigate?
         <Link to="/settings" onClick={onNavigate} className={itemClass} activeProps={{ className: activeClass }}>
           <Settings />
           Settings
+        </Link>
+        <Link to="/help" onClick={onNavigate} className={itemClass}>
+          <CircleHelp />
+          Help
         </Link>
         <Separator />
         <DropdownMenu>

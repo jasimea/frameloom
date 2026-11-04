@@ -1,4 +1,5 @@
 import handler from '@tanstack/react-start/server-entry'
+import { reportError } from './server/errors.server'
 import { securityHeaders, withHeaders } from './server/headers'
 import { allowed, clientIp, limitMessage } from './server/limits.server'
 import { runMaintenance } from './server/maintenance.server'
@@ -49,11 +50,19 @@ export default {
     const headers = securityHeaders({ dev: import.meta.env.DEV, https: url.protocol === 'https:' })
     const limited = await authLimit(request, url.pathname)
     if (limited) return withHeaders(limited, headers)
-    const res = await handler.fetch(request)
-    return withHeaders(res, headers)
+    try {
+      return withHeaders(await handler.fetch(request), headers)
+    } catch (e) {
+      reportError(e, { source: 'server', url: url.pathname })
+      return withHeaders(new Response('Something went wrong', { status: 500 }), headers)
+    }
   },
 
   async scheduled(_event: ScheduledController, _env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(runMaintenance().then((r) => console.log('maintenance', JSON.stringify(r))))
+    ctx.waitUntil(
+      runMaintenance()
+        .then((r) => console.log(JSON.stringify({ level: 'info', job: 'maintenance', ...r })))
+        .catch((e) => reportError(e, { source: 'server', tags: { job: 'maintenance' } })),
+    )
   },
 } satisfies ExportedHandler<Env>

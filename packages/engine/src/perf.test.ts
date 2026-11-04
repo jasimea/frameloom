@@ -60,8 +60,8 @@ describe('performance budgets (200+ clips)', () => {
 
   it('plans a frame in well under a millisecond', () => {
     const ms = time(600, (i) => {
-      renderPlan(p, ((i * 7919) % 1000) / 1000 * duration)
-      frameRequests(p, ((i * 104729) % 1000) / 1000 * duration)
+      renderPlan(p, (((i * 7919) % 1000) / 1000) * duration)
+      frameRequests(p, (((i * 104729) % 1000) / 1000) * duration)
     })
     console.log(`frame plan: ${ms.toFixed(3)} ms`)
     expect(ms).toBeLessThan(2)

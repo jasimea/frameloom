@@ -2,6 +2,7 @@ import { type QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createRootRouteWithContext, HeadContent, Scripts } from '@tanstack/react-router'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { useErrorReporting } from '@/lib/error-reporting'
 import { useServiceWorker } from '@/lib/pwa'
 import { THEME_INIT_SCRIPT, ThemeProvider } from '@/lib/theme'
 import { type AppSession, getAppSession } from '@/server/session'
@@ -39,6 +40,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 function RootDocument({ children }: { children: React.ReactNode }) {
   const { queryClient } = Route.useRouteContext()
   useServiceWorker()
+  useErrorReporting()
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>

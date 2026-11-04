@@ -1,13 +1,16 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { EditorProvider } from '@/features/editor/context'
 import { EditorController } from '@/features/editor/controller'
 import { Editor } from '@/features/editor/editor'
+import { EditorTour } from '@/features/onboarding/editor-tour'
 import { getProject } from '@/server/projects'
 
 export const Route = createFileRoute('/edit/$projectId')({
   ssr: false,
+  validateSearch: z.object({ tour: z.boolean().optional() }),
   beforeLoad: ({ context, location }) => {
     if (!context.session) throw redirect({ to: '/sign-in', search: { redirect: location.href } })
   },
@@ -34,6 +37,8 @@ export const Route = createFileRoute('/edit/$projectId')({
 
 function EditorRoute() {
   const data = Route.useLoaderData()
+  const { tour } = Route.useSearch()
+  const navigate = Route.useNavigate()
   const [controller, setController] = useState<EditorController | null>(null)
   useEffect(() => {
     // Created in an effect so each mount (StrictMode mounts twice in dev) owns its controller.
@@ -48,6 +53,7 @@ function EditorRoute() {
   return (
     <EditorProvider value={controller}>
       <Editor />
+      {tour && <EditorTour onClose={() => void navigate({ search: {}, replace: true })} />}
     </EditorProvider>
   )
 }

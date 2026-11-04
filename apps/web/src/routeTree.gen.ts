@@ -10,9 +10,11 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as HelpRouteImport } from './routes/help'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as TwoFactorRouteImport } from './routes/two-factor'
+import { Route as WelcomeRouteImport } from './routes/welcome'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppBrandRouteImport } from './routes/_app/brand'
 import { Route as AppLibraryRouteImport } from './routes/_app/library'
@@ -20,6 +22,7 @@ import { Route as AppProjectsRouteImport } from './routes/_app/projects'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSharedRouteImport } from './routes/_app/shared'
 import { Route as AppTemplatesRouteImport } from './routes/_app/templates'
+import { Route as ApiErrorsRouteImport } from './routes/api/errors'
 import { Route as EditProjectIdRouteImport } from './routes/edit.$projectId'
 import { Route as InviteIdRouteImport } from './routes/invite.$id'
 import { Route as ReviewTokenRouteImport } from './routes/review.$token'
@@ -54,6 +57,11 @@ const AppRoute = AppRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
@@ -67,6 +75,11 @@ const SignUpRoute = SignUpRouteImport.update({
 const TwoFactorRoute = TwoFactorRouteImport.update({
   id: '/two-factor',
   path: '/two-factor',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WelcomeRoute = WelcomeRouteImport.update({
+  id: '/welcome',
+  path: '/welcome',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -103,6 +116,11 @@ const AppTemplatesRoute = AppTemplatesRouteImport.update({
   id: '/templates',
   path: '/templates',
   getParentRoute: () => AppRoute,
+} as any)
+const ApiErrorsRoute = ApiErrorsRouteImport.update({
+  id: '/api/errors',
+  path: '/api/errors',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const EditProjectIdRoute = EditProjectIdRouteImport.update({
   id: '/edit/$projectId',
@@ -254,15 +272,18 @@ const ApiAiMockV1ChatCompletionsRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/help': typeof HelpRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/two-factor': typeof TwoFactorRoute
+  '/welcome': typeof WelcomeRoute
   '/brand': typeof AppBrandRoute
   '/library': typeof AppLibraryRoute
   '/projects': typeof AppProjectsRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/shared': typeof AppSharedRoute
   '/templates': typeof AppTemplatesRoute
+  '/api/errors': typeof ApiErrorsRoute
   '/edit/$projectId': typeof EditProjectIdRoute
   '/invite/$id': typeof InviteIdRoute
   '/review/$token': typeof ReviewTokenRoute
@@ -294,14 +315,17 @@ export interface FileRoutesByFullPath {
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRoutesByTo {
+  '/help': typeof HelpRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/two-factor': typeof TwoFactorRoute
+  '/welcome': typeof WelcomeRoute
   '/brand': typeof AppBrandRoute
   '/library': typeof AppLibraryRoute
   '/projects': typeof AppProjectsRoute
   '/shared': typeof AppSharedRoute
   '/templates': typeof AppTemplatesRoute
+  '/api/errors': typeof ApiErrorsRoute
   '/edit/$projectId': typeof EditProjectIdRoute
   '/invite/$id': typeof InviteIdRoute
   '/review/$token': typeof ReviewTokenRoute
@@ -336,15 +360,18 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/help': typeof HelpRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/two-factor': typeof TwoFactorRoute
+  '/welcome': typeof WelcomeRoute
   '/_app/brand': typeof AppBrandRoute
   '/_app/library': typeof AppLibraryRoute
   '/_app/projects': typeof AppProjectsRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/shared': typeof AppSharedRoute
   '/_app/templates': typeof AppTemplatesRoute
+  '/api/errors': typeof ApiErrorsRoute
   '/edit/$projectId': typeof EditProjectIdRoute
   '/invite/$id': typeof InviteIdRoute
   '/review/$token': typeof ReviewTokenRoute
@@ -380,15 +407,18 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/help'
     | '/sign-in'
     | '/sign-up'
     | '/two-factor'
+    | '/welcome'
     | '/brand'
     | '/library'
     | '/projects'
     | '/settings'
     | '/shared'
     | '/templates'
+    | '/api/errors'
     | '/edit/$projectId'
     | '/invite/$id'
     | '/review/$token'
@@ -420,14 +450,17 @@ export interface FileRouteTypes {
     | '/api/ai/mock/v1/chat/completions'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/help'
     | '/sign-in'
     | '/sign-up'
     | '/two-factor'
+    | '/welcome'
     | '/brand'
     | '/library'
     | '/projects'
     | '/shared'
     | '/templates'
+    | '/api/errors'
     | '/edit/$projectId'
     | '/invite/$id'
     | '/review/$token'
@@ -461,15 +494,18 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/help'
     | '/sign-in'
     | '/sign-up'
     | '/two-factor'
+    | '/welcome'
     | '/_app/brand'
     | '/_app/library'
     | '/_app/projects'
     | '/_app/settings'
     | '/_app/shared'
     | '/_app/templates'
+    | '/api/errors'
     | '/edit/$projectId'
     | '/invite/$id'
     | '/review/$token'
@@ -504,9 +540,12 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  HelpRoute: typeof HelpRoute
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
   TwoFactorRoute: typeof TwoFactorRoute
+  WelcomeRoute: typeof WelcomeRoute
+  ApiErrorsRoute: typeof ApiErrorsRoute
   EditProjectIdRoute: typeof EditProjectIdRoute
   InviteIdRoute: typeof InviteIdRoute
   ReviewTokenRoute: typeof ReviewTokenRoute
@@ -530,6 +569,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sign-in': {
       id: '/sign-in'
       path: '/sign-in'
@@ -549,6 +595,13 @@ declare module '@tanstack/react-router' {
       path: '/two-factor'
       fullPath: '/two-factor'
       preLoaderRoute: typeof TwoFactorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/welcome': {
+      id: '/welcome'
+      path: '/welcome'
+      fullPath: '/welcome'
+      preLoaderRoute: typeof WelcomeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -599,6 +652,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/templates'
       preLoaderRoute: typeof AppTemplatesRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/api/errors': {
+      id: '/api/errors'
+      path: '/api/errors'
+      fullPath: '/api/errors'
+      preLoaderRoute: typeof ApiErrorsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/edit/$projectId': {
       id: '/edit/$projectId'
@@ -874,9 +934,12 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  HelpRoute: HelpRoute,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
   TwoFactorRoute: TwoFactorRoute,
+  WelcomeRoute: WelcomeRoute,
+  ApiErrorsRoute: ApiErrorsRoute,
   EditProjectIdRoute: EditProjectIdRoute,
   InviteIdRoute: InviteIdRoute,
   ReviewTokenRoute: ReviewTokenRoute,

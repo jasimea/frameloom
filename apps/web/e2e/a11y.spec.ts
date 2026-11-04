@@ -47,8 +47,10 @@ for (const theme of ['dark', 'light'] as const) {
     test.setTimeout(240_000)
     await page.addInitScript((t) => localStorage.setItem('frameloom-theme', t), theme)
     const found: Awaited<ReturnType<typeof scan>> = []
-    await open(page, '/sign-in')
-    found.push(...(await scan(page, '/sign-in')))
+    for (const p of ['/welcome', '/help', '/sign-in']) {
+      await open(page, p)
+      found.push(...(await scan(page, p)))
+    }
     await open(page, '/sign-up')
     found.push(...(await scan(page, '/sign-up')))
     await signUp(page)

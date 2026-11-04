@@ -20,3 +20,6 @@ STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
 STRIPE_PRICE_PRO=
 STRIPE_PRICE_TEAM=
+
+# Error reporting (optional): Sentry DSN. Errors always go to Workers Logs.
+SENTRY_DSN=

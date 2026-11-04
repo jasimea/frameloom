@@ -18,7 +18,7 @@ AI-first video editor for the browser. Edit video by talking to it.
 | 5 | Workspace and assets | ✅ Done |
 | 6 | AI tools | ✅ Done |
 | 7 | Accounts, billing, team, settings | ✅ Done |
-| 8 | Hardening and launch | ⏳ Next |
+| 8 | Hardening and launch | ✅ Done (launch steps: docs/LAUNCH-CHECKLIST.md) |
 
 ## Develop
 
@@ -40,7 +40,8 @@ pnpm dev                                           # http://localhost:3000
 ```bash
 pnpm lint && pnpm typecheck && pnpm test           # lint, types, unit tests
 pnpm --filter web exec playwright install chromium # once
-pnpm e2e                                           # end-to-end (desktop + mobile)
+pnpm e2e                                           # end-to-end (desktop + mobile, includes accessibility scan)
+pnpm --filter web perf                             # performance budgets on the production build
 node apps/web/scripts/make-fixtures.mjs            # regenerate test media (Chromium, no ffmpeg)
 node apps/web/scripts/make-beat-wav.mjs            # regenerate the 120 BPM beat-sync fixture
 node apps/web/scripts/make-fixtures.mjs talk.mp4   # regenerate only the 30 s shorts fixture
@@ -48,14 +49,8 @@ node apps/web/scripts/make-fixtures.mjs talk.mp4   # regenerate only the 30 s sh
 
 ## Deploy (Cloudflare)
 
-```bash
-cd apps/web
-wrangler d1 create frameloom        # put the id into wrangler.jsonc
-wrangler r2 bucket create frameloom-media
-wrangler secret put BETTER_AUTH_SECRET
-pnpm db:migrate:remote
-pnpm deploy
-```
+See [docs/RUNBOOK.md](docs/RUNBOOK.md) for the first deploy, secrets, limits, backups and incidents,
+and [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md) for what is left before a public beta.
 
 ## Layout
 

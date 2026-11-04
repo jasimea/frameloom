@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { ArrowRight, Captions, Clock, Languages, Paperclip, Plus, Scissors, Smartphone, Type } from 'lucide-react'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { ArrowRight, Captions, Clock, Languages, Plus, Scissors, Smartphone, Type } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Page } from '@/components/app/page'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
+import { GetStarted } from '@/features/onboarding/get-started'
 import { ProjectCard } from '@/features/projects/project-card'
 import { cn } from '@/lib/utils'
 import { listProjects } from '@/server/projects'
@@ -16,19 +17,57 @@ export const Route = createFileRoute('/_app/')({
 })
 
 const modes = ['Script to video', 'Long video to shorts', 'Edit my footage'] as const
+type Mode = (typeof modes)[number]
+const LENGTHS = ['15', '30', '60', '90'] as const
+const SHAPES = ['9:16', '16:9', '1:1'] as const
+
+const placeholders: Record<Mode, string> = {
+  'Script to video': 'A 30 second Reel about our new cold brew. Upbeat, bold captions, end with a visit us card.',
+  'Long video to shorts':
+    'Upload a podcast, webinar or vlog on the next page and get vertical shorts of its best moments.',
+  'Edit my footage': 'Start a blank project and add your clips. The assistant can cut, caption and resize for you.',
+}
 
 const tools = [
-  { name: 'Auto captions', desc: 'Word-timed captions in 100+ languages', icon: Captions, to: '/ai/transcript' },
+  {
+    name: 'Auto captions',
+    desc: 'Word-timed captions, transcribed on your device',
+    icon: Captions,
+    to: '/ai/transcript',
+  },
   { name: 'Long video to shorts', desc: 'Find the best moments in a long recording', icon: Scissors, to: '/ai/shorts' },
   { name: 'Edit by transcript', desc: 'Delete words and the video follows', icon: Type, to: '/ai/transcript' },
-  { name: 'Translate and dub', desc: 'New language versions in the original voice', icon: Languages, to: '/ai/dub' },
+  {
+    name: 'Translate and dub',
+    desc: 'Translated captions and an AI voice in another language',
+    icon: Languages,
+    to: '/ai/dub',
+  },
 ] as const
+
+/** Cycle through a short list (a compact picker for the prompt bar). */
+const next = <T,>(list: readonly T[], v: T) => list[(list.indexOf(v) + 1) % list.length]!
 
 function Home() {
   const { session } = Route.useRouteContext()
-  const [mode, setMode] = useState<(typeof modes)[number]>('Script to video')
+  const navigate = useNavigate()
+  const [mode, setMode] = useState<Mode>('Script to video')
   const [prompt, setPrompt] = useState('')
+  const [seconds, setSeconds] = useState<(typeof LENGTHS)[number]>('30')
+  const [aspect, setAspect] = useState<(typeof SHAPES)[number]>('9:16')
   const first = session.user.name.split(' ')[0]
+  const script = mode === 'Script to video'
+
+  function go() {
+    if (mode === 'Long video to shorts') return navigate({ to: '/ai/shorts' })
+    if (mode === 'Edit my footage') return navigate({ to: '/projects', search: { new: true } })
+    if (!prompt.trim()) {
+      toast.info('Describe the video you want first.')
+      document.getElementById('prompt')?.focus()
+      return
+    }
+    return navigate({ to: '/ai/script', search: { prompt: prompt.trim(), seconds, aspect } })
+  }
 
   return (
     <Page>
@@ -37,7 +76,7 @@ function Home() {
           <p className="text-sm text-muted-foreground">Welcome, {first}</p>
           <h1 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">What are we making today?</h1>
           <p className="text-muted-foreground">
-            Describe a video, drop in footage, or paste a link to a long recording.
+            Describe a video, turn a long recording into shorts, or edit your own footage.
           </p>
         </div>
         <Card className="gap-3 p-4">
@@ -49,8 +88,12 @@ function Home() {
             rows={3}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="A 45 second Reel about our new cold brew. Upbeat, bold captions, end with a visit us card."
-            className="resize-none border-0 bg-transparent p-1 text-base shadow-none focus-visible:ring-0 dark:bg-transparent"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go()
+            }}
+            disabled={!script}
+            placeholder={placeholders[mode]}
+            className="resize-none border-0 bg-transparent p-1 text-base shadow-none focus-visible:ring-0 disabled:cursor-default disabled:opacity-100 dark:bg-transparent"
           />
           <div className="flex flex-wrap items-center gap-2">
             {modes.map((m) => (
@@ -67,25 +110,40 @@ function Home() {
                 {m}
               </button>
             ))}
-            <Button variant="ghost" size="sm">
-              <Smartphone />
-              9:16
-            </Button>
-            <Button variant="ghost" size="sm">
-              <Clock />
-              45s
-            </Button>
+            {script && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setAspect(next(SHAPES, aspect))}
+                  aria-label={`Shape ${aspect}. Change shape`}
+                  data-testid="home-aspect"
+                >
+                  <Smartphone />
+                  {aspect}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSeconds(next(LENGTHS, seconds))}
+                  aria-label={`Length ${seconds}s. Change length`}
+                  data-testid="home-length"
+                >
+                  <Clock />
+                  {seconds}s
+                </Button>
+              </>
+            )}
             <div className="flex-1" />
-            <Button variant="outline" size="icon" aria-label="Attach footage">
-              <Paperclip />
-            </Button>
-            <Button onClick={() => toast.info(`${mode} arrives in a later phase. Your prompt is saved.`)}>
-              Generate draft
+            <Button onClick={go} data-testid="generate-draft">
+              {script ? 'Generate draft' : mode === 'Edit my footage' ? 'New project' : 'Choose a recording'}
               <ArrowRight />
             </Button>
           </div>
         </Card>
       </section>
+
+      <GetStarted />
 
       <section className="flex flex-col gap-4">
         <h2 className="text-xl font-semibold tracking-tight">Quick tools</h2>
