@@ -1,4 +1,6 @@
+/// <reference path="./gifenc.d.ts" />
 import type { Project } from '@frameloom/schema'
+import { applyPalette, GIFEncoder, quantize } from 'gifenc'
 import {
   AudioBufferSource,
   BufferTarget,
@@ -8,19 +10,27 @@ import {
   Mp4OutputFormat,
   Output,
   QUALITY_HIGH,
+  WavOutputFormat,
   WebMOutputFormat,
 } from 'mediabunny'
-import { renderFrame } from '../render'
-import { audibleClips, projectDuration, sourceTimeAt, visualClipsAt } from '../timeline'
-import { FrameStore } from './frames'
+import { type FrameLookup, renderFrame } from '../render'
+import { audibleClips, projectDuration } from '../timeline'
+import { decodeFrames } from './exact'
+import { FrameStore, type ProcessorFactory } from './frames'
 import { openInput, type SourceResolver } from './media'
 import { scheduleClipAudio } from './player'
+
+export type ExportFormat = 'mp4' | 'webm' | 'gif' | 'audio'
 
 export interface ExportOptions {
   /** Short-edge resolution, e.g. 720 or 1080. */
   height: number
   fps?: number
-  format?: 'mp4' | 'webm'
+  format?: ExportFormat
+  /** Draw captions into the picture (default true). */
+  burnCaptions?: boolean
+  /** Processors for AI background removal (chroma key is built in). */
+  processors?: ProcessorFactory
   signal?: AbortSignal
   onProgress?: (p: { phase: 'audio' | 'video' | 'finalizing'; progress: number; etaSec: number | null }) => void
 }
@@ -28,10 +38,11 @@ export interface ExportOptions {
 export interface ExportResult {
   blob: Blob
   mime: string
+  extension: string
   width: number
   height: number
   durationSec: number
-  videoCodec: string
+  videoCodec: string | null
   audioCodec: string | null
 }
 
@@ -48,6 +59,10 @@ export function exportSize(p: Project, resolution: number) {
   const k = resolution / Math.min(p.canvas.width, p.canvas.height)
   return { width: even(p.canvas.width * k), height: even(p.canvas.height * k) }
 }
+
+/** Limits per format: GIFs stay small, 4K only where the encoder allows it. */
+export const GIF_MAX_SHORT_EDGE = 480
+export const GIF_MAX_FPS = 15
 
 /** Mix every audible clip into one stereo buffer with an OfflineAudioContext. */
 export async function mixAudio(p: Project, resolve: SourceResolver, durationSec: number, signal?: AbortSignal) {
@@ -75,19 +90,26 @@ export async function mixAudio(p: Project, resolve: SourceResolver, durationSec:
 }
 
 export async function exportProject(p: Project, resolve: SourceResolver, o: ExportOptions): Promise<ExportResult> {
-  const fps = o.fps ?? p.canvas.fps
-  const { width, height } = exportSize(p, o.height)
+  const format = o.format ?? 'mp4'
   const durationUs = projectDuration(p)
   if (durationUs <= 0) throw new Error('Nothing to export: the timeline is empty.')
   const durationSec = durationUs / 1e6
-  const totalFrames = Math.max(1, Math.round(durationSec * fps))
-  const webm = o.format === 'webm'
+  if (format === 'audio') return exportAudio(p, resolve, o, durationSec)
+  if (format === 'gif') return exportGif(p, resolve, o, durationUs)
 
-  const videoCodec = await getFirstEncodableVideoCodec(webm ? ['vp9', 'vp8', 'av1'] : ['avc', 'vp9', 'av1'], {
+  const fps = o.fps ?? p.canvas.fps
+  const { width, height } = exportSize(p, o.height)
+  const totalFrames = Math.max(1, Math.round(durationSec * fps))
+  const webm = format === 'webm'
+
+  const videoCodec = await getFirstEncodableVideoCodec(webm ? ['vp9', 'vp8', 'av1'] : ['avc', 'hevc', 'vp9', 'av1'], {
     width,
     height,
   })
-  if (!videoCodec) throw new Error('This browser cannot encode video. Use a recent Chrome, Edge, Safari or Firefox.')
+  if (!videoCodec)
+    throw new Error(
+      `This browser cannot encode ${width}×${height} video. Try a lower resolution or a recent Chrome, Edge or Safari.`,
+    )
   const hasAudio = audibleClips(p).length > 0
   const audioCodec = hasAudio ? await getFirstEncodableAudioCodec(webm ? ['opus'] : ['aac', 'opus']) : null
 
@@ -106,7 +128,7 @@ export async function exportProject(p: Project, resolve: SourceResolver, o: Expo
     output.addAudioTrack(audioSource)
   }
 
-  const frames = new FrameStore(resolve, Math.max(width, height))
+  const frames = new FrameStore(resolve, { maxSize: Math.max(width, height), processors: o.processors })
   const started = performance.now()
   const check = async () => {
     if (o.signal?.aborted) {
@@ -115,6 +137,7 @@ export async function exportProject(p: Project, resolve: SourceResolver, o: Expo
       throw new ExportCancelled()
     }
   }
+  const skipCaptions = o.burnCaptions === false
 
   try {
     await output.start()
@@ -130,23 +153,10 @@ export async function exportProject(p: Project, resolve: SourceResolver, o: Expo
     for (let i = 0; i < totalFrames; i++) {
       await check()
       const t = Math.round((i * 1e6) / fps)
-      // Make sure every visible clip's exact frame is decoded first.
-      const visible = visualClipsAt(p, t)
-      const decoded = new Map<string, Awaited<ReturnType<FrameStore['get']>>>()
-      for (const { clip } of visible) {
-        if (clip.type === 'media') decoded.set(clip.id, await frames.get(p.assets[clip.assetId], sourceTimeAt(clip, t)))
-      }
-      renderFrame(ctx, p, t, (clip) => decoded.get(clip.id) ?? null, { width, height })
+      const lookup = await decodeFrames(p, t, frames, { skipCaptions })
+      renderFrame(ctx, p, t, lookup, { width, height, skipCaptions })
       await videoSource.add(i / fps, 1 / fps)
-      if (i % 5 === 0 || i === totalFrames - 1) {
-        const progress = (i + 1) / totalFrames
-        const elapsed = (performance.now() - started) / 1000
-        o.onProgress?.({
-          phase: 'video',
-          progress,
-          etaSec: progress > 0.02 ? (elapsed / progress) * (1 - progress) : null,
-        })
-      }
+      if (i % 5 === 0 || i === totalFrames - 1) progress(o, started, (i + 1) / totalFrames)
     }
     videoSource.close()
     o.onProgress?.({ phase: 'finalizing', progress: 1, etaSec: 0 })
@@ -159,10 +169,101 @@ export async function exportProject(p: Project, resolve: SourceResolver, o: Expo
   return {
     blob: new Blob([target.buffer!], { type: mime }),
     mime,
+    extension: webm ? 'webm' : 'mp4',
     width,
     height,
     durationSec,
     videoCodec,
     audioCodec,
+  }
+}
+
+function progress(o: ExportOptions, started: number, value: number) {
+  const elapsed = (performance.now() - started) / 1000
+  o.onProgress?.({ phase: 'video', progress: value, etaSec: value > 0.02 ? (elapsed / value) * (1 - value) : null })
+}
+
+/** Animated GIF (no audio), capped to 480p and 15 fps to keep files shareable. */
+async function exportGif(
+  p: Project,
+  resolve: SourceResolver,
+  o: ExportOptions,
+  durationUs: number,
+): Promise<ExportResult> {
+  const fps = Math.min(GIF_MAX_FPS, o.fps ?? GIF_MAX_FPS)
+  const { width, height } = exportSize(p, Math.min(o.height, GIF_MAX_SHORT_EDGE))
+  const total = Math.max(1, Math.round((durationUs / 1e6) * fps))
+  const canvas = new OffscreenCanvas(width, height)
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true })!
+  const frames = new FrameStore(resolve, { maxSize: Math.max(width, height), processors: o.processors })
+  const gif = GIFEncoder()
+  const started = performance.now()
+  const skipCaptions = o.burnCaptions === false
+  const delay = Math.round(1000 / fps)
+  try {
+    for (let i = 0; i < total; i++) {
+      if (o.signal?.aborted) throw new ExportCancelled()
+      const t = Math.round((i * 1e6) / fps)
+      const lookup: FrameLookup = await decodeFrames(p, t, frames, { skipCaptions })
+      renderFrame(ctx, p, t, lookup, { width, height, skipCaptions })
+      const { data } = ctx.getImageData(0, 0, width, height)
+      const palette = quantize(data, 256)
+      gif.writeFrame(applyPalette(data, palette), width, height, { palette, delay })
+      if (i % 3 === 0 || i === total - 1) progress(o, started, (i + 1) / total)
+      // Yield so the UI stays responsive while quantizing.
+      if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0))
+    }
+  } finally {
+    frames.dispose()
+  }
+  o.onProgress?.({ phase: 'finalizing', progress: 1, etaSec: 0 })
+  gif.finish()
+  const bytes = gif.bytes()
+  return {
+    blob: new Blob([bytes.slice().buffer], { type: 'image/gif' }),
+    mime: 'image/gif',
+    extension: 'gif',
+    width,
+    height,
+    durationSec: durationUs / 1e6,
+    videoCodec: 'gif',
+    audioCodec: null,
+  }
+}
+
+/** Audio only: AAC in .m4a where the browser can encode it, otherwise WAV. */
+async function exportAudio(
+  p: Project,
+  resolve: SourceResolver,
+  o: ExportOptions,
+  durationSec: number,
+): Promise<ExportResult> {
+  if (!audibleClips(p).length) throw new Error('There is no audio on the timeline to export.')
+  o.onProgress?.({ phase: 'audio', progress: 0, etaSec: null })
+  const mixed = await mixAudio(p, resolve, durationSec, o.signal)
+  if (!mixed) throw new Error('There is no audio on the timeline to export.')
+  const aac = await getFirstEncodableAudioCodec(['aac'])
+  const target = new BufferTarget()
+  const output = new Output({
+    format: aac ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WavOutputFormat(),
+    target,
+  })
+  const source = new AudioBufferSource(aac ? { codec: 'aac', bitrate: QUALITY_HIGH } : { codec: 'pcm-s16' })
+  output.addAudioTrack(source)
+  await output.start()
+  await source.add(mixed)
+  source.close()
+  o.onProgress?.({ phase: 'finalizing', progress: 1, etaSec: 0 })
+  await output.finalize()
+  const mime = aac ? 'audio/mp4' : 'audio/wav'
+  return {
+    blob: new Blob([target.buffer!], { type: mime }),
+    mime,
+    extension: aac ? 'm4a' : 'wav',
+    width: 0,
+    height: 0,
+    durationSec,
+    videoCodec: null,
+    audioCodec: aac ? 'aac' : 'pcm-s16',
   }
 }

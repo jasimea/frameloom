@@ -62,6 +62,175 @@ export const TextStyle = z.object({
 })
 export type TextStyle = z.infer<typeof TextStyle>
 
+// ── Phase 4: looks, motion and compositing ───────────────────────
+export const FILTER_IDS = [
+  'vivid',
+  'warm',
+  'cool',
+  'mono',
+  'noir',
+  'vintage',
+  'matte',
+  'cinematic',
+  'teal-orange',
+  'dreamy',
+  'retro',
+  'punch',
+] as const
+export const FilterId = z.enum(FILTER_IDS)
+export type FilterId = z.infer<typeof FilterId>
+export const ClipFilter = z.object({ id: FilterId, intensity: z.number().min(0).max(1).default(1) })
+export type ClipFilter = z.infer<typeof ClipFilter>
+
+export const EFFECT_KINDS = [
+  'blur',
+  'vignette',
+  'grain',
+  'rgb-split',
+  'pixelate',
+  'shake',
+  'zoom-pulse',
+  'strobe',
+  'scanlines',
+  'mirror',
+  'invert',
+  'glow',
+  'letterbox',
+] as const
+export const EffectKind = z.enum(EFFECT_KINDS)
+export type EffectKind = z.infer<typeof EffectKind>
+export const ClipEffect = z.object({
+  id: z.string(),
+  kind: EffectKind,
+  intensity: z.number().min(0).max(1).default(0.6),
+})
+export type ClipEffect = z.infer<typeof ClipEffect>
+
+export const TRANSITION_KINDS = [
+  'dissolve',
+  'dip-black',
+  'dip-white',
+  'wipe-left',
+  'wipe-right',
+  'wipe-up',
+  'slide-left',
+  'slide-right',
+  'push-up',
+  'zoom-in',
+  'zoom-out',
+  'circle',
+  'blur',
+  'spin',
+] as const
+export const TransitionKind = z.enum(TRANSITION_KINDS)
+export type TransitionKind = z.infer<typeof TransitionKind>
+/** Transition from the previous adjacent clip on the same track into this clip, centred on the cut. */
+export const Transition = z.object({ kind: TransitionKind, duration: z.number().int().positive() })
+export type Transition = z.infer<typeof Transition>
+
+export const ANIM_IN = [
+  'fade',
+  'pop',
+  'slide-up',
+  'slide-down',
+  'slide-left',
+  'slide-right',
+  'zoom',
+  'spin',
+  'typewriter',
+  'blur',
+] as const
+export const ANIM_OUT = [
+  'fade',
+  'pop',
+  'slide-up',
+  'slide-down',
+  'slide-left',
+  'slide-right',
+  'zoom',
+  'spin',
+  'blur',
+] as const
+export const ANIM_LOOP = ['pulse', 'wiggle', 'float', 'spin', 'blink'] as const
+export const ClipAnimation = z.object({
+  in: z
+    .object({ kind: z.enum(ANIM_IN), duration: z.number().int().positive() })
+    .nullable()
+    .default(null),
+  out: z
+    .object({ kind: z.enum(ANIM_OUT), duration: z.number().int().positive() })
+    .nullable()
+    .default(null),
+  loop: z
+    .object({ kind: z.enum(ANIM_LOOP), speed: z.number().min(0.1).max(4).default(1) })
+    .nullable()
+    .default(null),
+})
+export type ClipAnimation = z.infer<typeof ClipAnimation>
+export const defaultAnimation = (): ClipAnimation => ({ in: null, out: null, loop: null })
+
+export const EASINGS = ['linear', 'ease', 'ease-in', 'ease-out', 'hold'] as const
+export const Easing = z.enum(EASINGS)
+export type Easing = z.infer<typeof Easing>
+/** Keyframe time is relative to the clip start (µs); `ease` shapes the segment that starts here. */
+export const Keyframe = z.object({ t: z.number().int().nonnegative(), v: z.number(), ease: Easing.default('ease') })
+export type Keyframe = z.infer<typeof Keyframe>
+export const KEYFRAME_PROPS = ['x', 'y', 'scale', 'rotation', 'opacity'] as const
+export type KeyframeProp = (typeof KEYFRAME_PROPS)[number]
+export const Keyframes = z
+  .object({
+    x: z.array(Keyframe).optional(),
+    y: z.array(Keyframe).optional(),
+    scale: z.array(Keyframe).optional(),
+    rotation: z.array(Keyframe).optional(),
+    opacity: z.array(Keyframe).optional(),
+  })
+  .default({})
+export type Keyframes = z.infer<typeof Keyframes>
+
+export const BLEND_MODES = [
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'color-dodge',
+  'color-burn',
+  'soft-light',
+  'hard-light',
+  'difference',
+] as const
+export const BlendMode = z.enum(BLEND_MODES)
+export type BlendMode = z.infer<typeof BlendMode>
+
+export const MASK_SHAPES = ['circle', 'rect', 'rounded', 'heart', 'star', 'split'] as const
+export const Mask = z.object({
+  shape: z.enum(MASK_SHAPES),
+  /** Size as a fraction of the clip's box. */
+  width: z.number().min(0.05).max(2).default(0.7),
+  height: z.number().min(0.05).max(2).default(0.7),
+  /** Offset of the mask centre within the box, as a fraction of the box. */
+  x: z.number().min(-1).max(1).default(0),
+  y: z.number().min(-1).max(1).default(0),
+  feather: z.number().min(0).max(1).default(0.1),
+  invert: z.boolean().default(false),
+})
+export type Mask = z.infer<typeof Mask>
+
+export const Background = z.object({
+  mode: z.enum(['remove', 'chroma']),
+  /** Chroma key colour. */
+  color: z.string().default('#00ff00'),
+  /** 0–1: how far from the key colour still counts as background. */
+  similarity: z.number().min(0).max(1).default(0.35),
+})
+export type Background = z.infer<typeof Background>
+
+/** Gain multiplier envelope (clip-relative µs). Used for ducking and manual volume rides. */
+export const VolumePoint = z.object({ t: z.number().int().nonnegative(), v: z.number().min(0).max(2) })
+export type VolumePoint = z.infer<typeof VolumePoint>
+
 const ClipBase = z.object({
   id: z.string(),
   /** Timeline position. */
@@ -71,6 +240,9 @@ const ClipBase = z.object({
   transform: Transform,
   fadeIn: z.number().int().nonnegative().default(0),
   fadeOut: z.number().int().nonnegative().default(0),
+  animation: ClipAnimation.default(defaultAnimation),
+  keyframes: Keyframes,
+  blend: BlendMode.default('normal'),
 })
 
 export const MediaClip = ClipBase.extend({
@@ -82,6 +254,14 @@ export const MediaClip = ClipBase.extend({
   volume: z.number().min(0).max(2).default(1),
   muted: z.boolean().default(false),
   adjust: Adjust,
+  filter: ClipFilter.nullable().default(null),
+  effects: z.array(ClipEffect).default([]),
+  transition: Transition.nullable().default(null),
+  mask: Mask.nullable().default(null),
+  background: Background.nullable().default(null),
+  /** Cover the canvas instead of fitting inside it (smart reframe turns this on). */
+  fill: z.boolean().default(false),
+  volumeEnvelope: z.array(VolumePoint).default([]),
 })
 export type MediaClip = z.infer<typeof MediaClip>
 
@@ -134,7 +314,16 @@ export const Transcript = z.object({
 })
 export type Transcript = z.infer<typeof Transcript>
 
-export const Clip = z.discriminatedUnion('type', [MediaClip, TextClip, CaptionClip])
+// ── Stickers ──────────────────────────────────────────────────────
+/** `emoji:<char>` or `shape:<id>` from the sticker catalog. */
+export const StickerClip = ClipBase.extend({
+  type: z.literal('sticker'),
+  sticker: z.string(),
+  color: z.string().default('#facc15'),
+})
+export type StickerClip = z.infer<typeof StickerClip>
+
+export const Clip = z.discriminatedUnion('type', [MediaClip, TextClip, CaptionClip, StickerClip])
 export type Clip = z.infer<typeof Clip>
 
 // ── Tracks & project ──────────────────────────────────────────────
@@ -171,6 +360,8 @@ export const Project = z.object({
   /** Keyed by asset id. */
   transcripts: z.record(z.string(), Transcript).default({}),
   captionStyle: CaptionStyle.default(defaultCaptionStyle),
+  /** Detected beats per audio asset, in source µs. */
+  beats: z.record(z.string(), z.array(z.number().int().nonnegative())).default({}),
 })
 export type Project = z.infer<typeof Project>
 
@@ -198,6 +389,7 @@ export function emptyProject(id: string, name: string, aspect: AspectKey = '9:16
     assets: {},
     transcripts: {},
     captionStyle: defaultCaptionStyle(),
+    beats: {},
     tracks: [
       { id: 'video-main', kind: 'video', name: 'Video', muted: false, hidden: false, locked: false, clips: [] },
       { id: 'text-1', kind: 'text', name: 'Text', muted: false, hidden: false, locked: false, clips: [] },

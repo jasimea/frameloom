@@ -1,8 +1,10 @@
 import type { MediaClip, Project } from '@frameloom/schema'
 import type { InputAudioTrack } from 'mediabunny'
 import { AudioBufferSink } from 'mediabunny'
+import { envelopeAt } from '../audio-analysis'
 import { renderFrame } from '../render'
-import { audibleClips, clipEnd, projectDuration, sourceTimeAt, visualClipsAt } from '../timeline'
+import { audibleClips, clipEnd, projectDuration, sourceTimeAt } from '../timeline'
+import { decodeFrames } from './exact'
 import type { FrameStore } from './frames'
 import { openInput, type SourceResolver } from './media'
 
@@ -30,7 +32,10 @@ export async function scheduleClipAudio(opts: {
   const srcStart = sourceTimeAt(clip, begin) / 1e6
   const srcEnd = (clip.inPoint + clip.duration * clip.speed) / 1e6
   const gain = ctx.createGain()
-  gain.connect(opts.destination)
+  // Envelope (ducking / volume rides) on its own node so it composes with volume and fades.
+  const env = ctx.createGain()
+  env.connect(opts.destination)
+  gain.connect(env)
 
   // Volume + fades as gain automation (in context time).
   const at = (tUs: number) => ctxStart + (tUs - fromUs) / 1e6
@@ -44,6 +49,15 @@ export async function scheduleClipAudio(opts: {
     const fs = Math.max(begin, end - clip.fadeOut)
     gain.gain.setValueAtTime(v, at(fs))
     gain.gain.linearRampToValueAtTime(0, at(end))
+  }
+
+  const pts = clip.volumeEnvelope
+  if (pts.length) {
+    env.gain.setValueAtTime(envelopeAt(pts, begin - clip.start), Math.max(0, at(begin)))
+    for (const pt of pts) {
+      const tl = clip.start + pt.t
+      if (tl > begin && tl <= end) env.gain.linearRampToValueAtTime(pt.v, at(tl))
+    }
   }
 
   const sink = new AudioBufferSink(opts.track)
@@ -223,7 +237,7 @@ export class Player {
     const c = this.o.canvas
     const ctx = c.getContext('2d')
     if (!ctx) return
-    renderFrame(ctx, p, this.time, (clip, src) => this.o.frames.peek(p.assets[clip.assetId], clip, src), {
+    renderFrame(ctx, p, this.time, (clip, src, hold) => this.o.frames.peek(p.assets[clip.assetId], clip, src, hold), {
       width: c.width,
       height: c.height,
     })
@@ -234,15 +248,11 @@ export class Player {
     const token = ++this.seekToken
     const p = this.o.getProject()
     const t = this.time
-    await Promise.all(
-      visualClipsAt(p, t).map(({ clip }) =>
-        clip.type === 'media'
-          ? this.o.frames.get(p.assets[clip.assetId], sourceTimeAt(clip, t)).catch(() => null)
-          : null,
-      ),
-    )
+    const lookup = await decodeFrames(p, t, this.o.frames)
     if (token !== this.seekToken || this.playing) return
-    this.draw()
+    const c = this.o.canvas
+    const ctx = c.getContext('2d')
+    if (ctx) renderFrame(ctx, this.o.getProject(), t, lookup, { width: c.width, height: c.height })
   }
 
   dispose() {

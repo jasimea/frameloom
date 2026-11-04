@@ -18,9 +18,17 @@ function text(m: Msg) {
   return ''
 }
 
-export function planCalls(input: string): Call[] {
+export function planCalls(input: string, context = ''): Call[] {
   const s = input.toLowerCase()
   const calls: Call[] = []
+  const firstClip = /\[(clp_[^\]]+)\]/.exec(context)?.[1]
+  const stickerIds = [...context.matchAll(/\[(stk_[^\]]+)\]/g)].map((m) => m[1]!)
+  if (/(delete|remove) (the )?stickers?/.test(s) && stickerIds.length) {
+    calls.push({ name: 'delete_clips', args: { clip_ids: stickerIds } })
+    return calls
+  }
+  if (/move (the )?sticker/.test(s) && stickerIds.length)
+    calls.push({ name: 'update_clip', args: { clip_id: stickerIds[0], start_sec: 1, position: 'bottom-left' } })
   if (/silence|pause|dead air/.test(s)) calls.push({ name: 'remove_silences', args: {} })
   if (/filler|\bum+\b|\buh+\b/.test(s)) calls.push({ name: 'remove_filler_words', args: {} })
   const dur = /(\d+)\s*(?:s\b|sec|second)/.exec(s)
@@ -56,6 +64,33 @@ export function planCalls(input: string): Call[] {
   if (/fade/.test(s)) calls.push({ name: 'add_fade', args: { fade_in_sec: 0.5, fade_out_sec: 0.5 } })
   if (/music.*(quiet|lower|down)/.test(s)) calls.push({ name: 'set_volume', args: { target: 'music', volume: 0.3 } })
   if (/what.*(timeline|clips)|how long/.test(s)) calls.push({ name: 'get_timeline', args: {} })
+  const look = /\b(vintage|noir|mono|warm|cool|cinematic|vivid|dreamy|retro|matte|punch)\b/.exec(s)
+  if (look && /look|filter|grade|feel/.test(s))
+    calls.push({ name: 'apply_filter', args: { filter: look[1], intensity: 0.8 } })
+  const fx = /\b(vhs|glitch|grain|vignette|letterbox|shake)\b/.exec(s)
+  if (fx) {
+    const map: Record<string, string> = {
+      vhs: 'scanlines',
+      glitch: 'rgb-split',
+      grain: 'grain',
+      vignette: 'vignette',
+      letterbox: 'letterbox',
+      shake: 'shake',
+    }
+    calls.push({ name: 'add_effect', args: { effect: map[fx[1]!], intensity: 0.6 } })
+  }
+  if (/transition|dissolve|crossfade/.test(s))
+    calls.push({
+      name: 'add_transition',
+      args: { transition: /wipe/.test(s) ? 'wipe-left' : 'dissolve', duration_sec: 0.5 },
+    })
+  if (/sticker|emoji/.test(s) && !/move (the )?sticker/.test(s))
+    calls.push({ name: 'add_sticker', args: { sticker: '🔥', start_sec: 0, duration_sec: 2, position: 'top-right' } })
+  if (/\bbeat/.test(s)) calls.push({ name: 'sync_to_beat', args: { every_n_beats: 1 } })
+  if (/duck|music.*under/.test(s)) calls.push({ name: 'duck_music', args: { level: 0.25 } })
+  if (/reframe|follow (the )?(face|person|speaker)/.test(s)) calls.push({ name: 'smart_reframe', args: {} })
+  if (/remove (the )?background|cut (me|them|the person) out/.test(s) && firstClip)
+    calls.push({ name: 'remove_background', args: { clip_id: firstClip, mode: 'remove' } })
   return calls
 }
 
@@ -69,7 +104,11 @@ export const Route = createFileRoute('/api/ai/mock/v1/chat/completions')({
         const lastUser = msgs.map((m) => m.role).lastIndexOf('user')
         const after = msgs.slice(lastUser + 1)
         const toolResults = after.filter((m) => m.role === 'tool')
-        const calls = toolResults.length ? [] : planCalls(text(msgs[lastUser] ?? { role: 'user' }))
+        const context = msgs
+          .filter((m) => m.role === 'system')
+          .map(text)
+          .join('\n')
+        const calls = toolResults.length ? [] : planCalls(text(msgs[lastUser] ?? { role: 'user' }), context)
         const id = `gen-mock-${Date.now()}`
         const created = Math.floor(Date.now() / 1000)
         const chunk = (delta: object, finish: string | null = null, extra: object = {}) =>

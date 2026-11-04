@@ -1,11 +1,29 @@
 import {
+  addEffect,
+  addSticker,
   addText,
   clipEnd,
+  cutsIn,
+  DEFAULT_TRANSITION_US,
+  deleteClips,
+  EMOJI_STICKERS,
+  findClip,
+  moveClip,
   projectDuration,
+  pruneTracks,
+  removeEffect,
+  SHAPE_STICKERS,
+  setAnimation,
   setAspect,
+  setBlend,
+  setFilter,
+  setKeyframe,
   setSpeed,
+  setTransition,
+  setTransitionAll,
   splitAt,
   timelineWords,
+  trimEnd,
   updateClip,
 } from '@frameloom/engine'
 import type { CaptionStyle, Project } from '@frameloom/schema'
@@ -15,20 +33,33 @@ import type { Draft } from 'immer'
 import type { EditorController } from '@/features/editor/controller'
 import {
   addCaptionsDef,
+  addEffectDef,
   addFadeDef,
+  addStickerDef,
   addTextDef,
+  addTransitionDef,
   adjustColorDef,
+  animateClipDef,
+  applyFilterDef,
+  beatSyncDef,
+  deleteClipsDef,
   deleteRangeDef,
+  duckMusicDef,
   getTimelineDef,
+  keyframeDef,
+  removeBackgroundDef,
   removeFillersDef,
   removeSilencesDef,
   seekDef,
   setAspectDef,
+  setBlendDef,
   setSpeedDef,
   setVolumeDef,
+  smartReframeDef,
   splitAtDef,
   styleCaptionsDef,
   trimToDurationDef,
+  updateClipDef,
 } from './tools'
 
 const s = (us: number) => (us / 1e6).toFixed(2).replace(/\.?0+$/, '')
@@ -58,12 +89,19 @@ export function describeProject(doc: Project, opts: { time: number; selection: s
           c.speed !== 1 ? `speed ${c.speed}` : '',
           c.volume !== 1 ? `volume ${c.volume}` : '',
           a?.hasAudio ? '' : 'no audio',
+          c.filter ? `filter ${c.filter.id}` : '',
+          c.effects.length ? `effects ${c.effects.map((e) => e.kind).join('+')}` : '',
+          c.transition ? `transition-in ${c.transition.kind}` : '',
+          c.fill ? 'reframed' : '',
+          c.background ? `background ${c.background.mode}` : '',
+          c.volumeEnvelope.length ? 'ducked' : '',
         ]
           .filter(Boolean)
           .join(', ')
         return `[${c.id}] ${a?.kind ?? 'media'} "${a?.name ?? '?'}" ${span}${extra ? ` (${extra})` : ''}`
       }
       if (c.type === 'text') return `[${c.id}] text "${c.text.slice(0, 60)}" ${span}`
+      if (c.type === 'sticker') return `[${c.id}] sticker ${c.sticker} ${span}`
       return `[${c.id}] ${span}`
     })
     lines.push(`- ${t.name} (${t.kind}${t.muted ? ', muted' : ''}): ${clips.length ? clips.join('; ') : 'empty'}`)
@@ -97,8 +135,16 @@ export function describeProject(doc: Project, opts: { time: number; selection: s
   return lines.join('\n')
 }
 
-const ok = (summary: string) => ({ ok: true, summary })
+const ok = (summary: string, clip_id?: string) => ({ ok: true, summary, ...(clip_id ? { clip_id } : {}) })
 const fail = (summary: string) => ({ ok: false, summary })
+
+/** Screen offsets for named positions (project pixels from centre). */
+function placeAt(position: string, W: number, H: number) {
+  return {
+    x: Math.round(position.includes('left') ? -W * 0.28 : position.includes('right') ? W * 0.28 : 0),
+    y: Math.round(position.startsWith('top') ? -H * 0.3 : position.startsWith('bottom') ? H * 0.22 : 0),
+  }
+}
 const label = (t: string) => `AI: ${t}`
 
 function captionPatch(i: {
@@ -130,7 +176,26 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
       await settle()
       return out
     }
-  const apply = <T>(l: string, fn: (d: Draft<Project>) => T) => ed.history.apply(label(l), fn, 'ai')
+  const apply = <T>(l: string, fn: (d: Draft<Project>) => T) => {
+    const r = ed.history.apply(label(l), fn, 'ai')
+    void ed.player?.renderExact()
+    return r
+  }
+  /** Run controller methods with their edits labelled as AI changes. */
+  const asAi = async <T>(fn: () => Promise<T>) => {
+    ed.aiActive = true
+    try {
+      return await fn()
+    } finally {
+      ed.aiActive = false
+    }
+  }
+  const mainClips = () =>
+    (ed.doc.tracks.find((t) => t.kind === 'video')?.clips ?? []).filter(
+      (c) => c.type === 'media' && ed.doc.assets[c.assetId]?.kind !== 'audio',
+    )
+  const targets = (ids?: string[]) => (ids?.length ? ids : mainClips().map((c) => c.id))
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 
   return clientTools(
     getTimelineDef.client(
@@ -206,7 +271,7 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
         const H = ed.doc.canvas.height
         const fontSize = Math.round(W * (i.kind === 'title' ? 0.085 : i.kind === 'subtitle' ? 0.055 : 0.04))
         const y = i.position === 'top' ? -H * 0.32 : i.position === 'middle' ? 0 : H * 0.22
-        apply(`Add text "${i.text.slice(0, 24)}"`, (d) =>
+        const textId = apply(`Add text "${i.text.slice(0, 24)}"`, (d) =>
           addText(d, {
             text: i.text,
             at: US(i.start_sec),
@@ -220,7 +285,7 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
             },
           }),
         )
-        return ok(`Added "${i.text}" at ${i.start_sec}s`)
+        return ok(`Added "${i.text}" at ${i.start_sec}s`, textId)
       }),
     ),
     setAspectDef.client(
@@ -295,6 +360,216 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
       after(({ time_sec }) => {
         ed.seek(US(time_sec))
         return ok(`Moved the playhead to ${time_sec}s`)
+      }),
+    ),
+    applyFilterDef.client(
+      after(({ filter, intensity = 0.8, clip_ids }) => {
+        const ids = targets(clip_ids)
+        if (!ids.length) return fail('No video clips to filter')
+        const n = apply(filter === 'none' ? 'Remove filter' : `Filter ${filter}`, (d) =>
+          setFilter(d, ids, filter === 'none' ? null : { id: filter, intensity }),
+        )
+        return n
+          ? ok(
+              filter === 'none'
+                ? `Removed filters from ${plural(n, 'clip')}`
+                : `Applied ${filter} to ${plural(n, 'clip')}`,
+            )
+          : fail('Those clips are not video or images')
+      }),
+    ),
+    addEffectDef.client(
+      after(({ effect, intensity = 0.6, clip_ids }) => {
+        const ids = targets(clip_ids)
+        if (!ids.length) return fail('No video clips for effects')
+        apply(intensity > 0 ? `Effect ${effect}` : `Remove ${effect}`, (d) => {
+          for (const id of ids) {
+            if (intensity > 0) addEffect(d, id, effect, intensity)
+            else {
+              const c = findClip(d, id)?.clip
+              const fx = c?.type === 'media' ? c.effects.find((e) => e.kind === effect) : undefined
+              if (fx) removeEffect(d, id, fx.id)
+            }
+          }
+        })
+        return ok(intensity > 0 ? `Added ${effect} to ${plural(ids.length, 'clip')}` : `Removed ${effect}`)
+      }),
+    ),
+    addTransitionDef.client(
+      after(({ transition, duration_sec = 0.5, clip_id }) => {
+        const kind = transition === 'none' ? null : transition
+        const dur = US(duration_sec) || DEFAULT_TRANSITION_US
+        if (clip_id) {
+          const done = apply(kind ? `Transition ${kind}` : 'Remove transition', (d) =>
+            setTransition(d, clip_id, kind ? { kind, duration: dur } : null),
+          )
+          return done
+            ? ok(kind ? `Added a ${kind} transition` : 'Removed the transition')
+            : fail(`${clip_id} does not start at a cut`)
+        }
+        if (!cutsIn(ed.doc).length) return fail('There are no cuts between touching clips on the main track')
+        const n = apply(kind ? `Transitions ${kind}` : 'Remove transitions', (d) => setTransitionAll(d, kind, dur))
+        return ok(kind ? `Added ${kind} at ${plural(n, 'cut')}` : `Removed transitions from ${plural(n, 'cut')}`)
+      }),
+    ),
+    addStickerDef.client(
+      after(({ sticker, start_sec, duration_sec = 2.5, position = 'top-right', color }) => {
+        const raw = sticker.trim()
+        const shape = SHAPE_STICKERS.find(
+          (x) => x.id === raw.toLowerCase() || x.label.toLowerCase() === raw.toLowerCase(),
+        )
+        const id = shape
+          ? `shape:${shape.id}`
+          : EMOJI_STICKERS.includes(raw) || /\p{Extended_Pictographic}/u.test(raw)
+            ? `emoji:${raw}`
+            : null
+        if (!id)
+          return fail(
+            `Unknown sticker "${sticker}". Use an emoji or one of: ${SHAPE_STICKERS.map((x) => x.id).join(', ')}`,
+          )
+        const { x: px, y: py } = placeAt(position, ed.doc.canvas.width, ed.doc.canvas.height)
+        const stickerId = apply('Add sticker', (d) =>
+          addSticker(d, id, US(start_sec), {
+            duration: US(duration_sec),
+            x: px,
+            y: py,
+            color: color && /^#[0-9a-f]{3,8}$/i.test(color) ? color : undefined,
+          }),
+        )
+        return ok(`Added a ${shape?.label ?? raw} sticker at ${start_sec}s`, stickerId)
+      }),
+    ),
+    animateClipDef.client(
+      after(({ clip_id, in: inKind, out, loop, duration_sec = 0.5 }) => {
+        const c = findClip(ed.doc, clip_id)?.clip
+        if (!c || c.type === 'caption') return fail(`No text, sticker or video clip ${clip_id}`)
+        if (inKind === 'typewriter' && c.type !== 'text') return fail('Typewriter only works on text')
+        const dur = US(duration_sec)
+        apply('Animate', (d) =>
+          setAnimation(d, clip_id, {
+            ...(inKind ? { in: inKind === 'none' ? null : { kind: inKind, duration: dur } } : {}),
+            ...(out ? { out: out === 'none' ? null : { kind: out, duration: dur } } : {}),
+            ...(loop ? { loop: loop === 'none' ? null : { kind: loop, speed: 1 } } : {}),
+          }),
+        )
+        return ok(`Animated ${clip_id}`)
+      }),
+    ),
+    keyframeDef.client(
+      after(({ clip_id, property, keys }) => {
+        const c = findClip(ed.doc, clip_id)?.clip
+        if (!c || c.type === 'caption') return fail(`No clip ${clip_id}`)
+        apply(`Animate ${property}`, (d) => {
+          for (const k of keys) setKeyframe(d, clip_id, property, US(k.time_sec) - c.start, k.value)
+        })
+        return ok(`Added ${plural(keys.length, 'keyframe')} for ${property}`)
+      }),
+    ),
+    beatSyncDef.client(
+      after(async ({ every_n_beats = 1 }) => {
+        const r = await asAi(() => ed.beatSync(every_n_beats))
+        if (r.error) return fail(r.error)
+        return ok(r.changed ? `Synced ${plural(r.changed, 'cut')} to the beat` : 'Cuts were already on the beat')
+      }),
+    ),
+    duckMusicDef.client(
+      after(async ({ level = 0.25 }) => {
+        const r = await asAi(() => ed.duckMusic(level))
+        if (r.error) return fail(r.error)
+        return ok(`Music now dips to ${Math.round(level * 100)}% under ${plural(r.ranges, 'stretch')} of speech`)
+      }),
+    ),
+    smartReframeDef.client(
+      after(async ({ clip_id }) => {
+        const ids = clip_id ? [clip_id] : mainClips().map((c) => c.id)
+        if (!ids.length) return fail('No video clips to reframe')
+        let faces = 0
+        for (const id of ids) {
+          const r = await asAi(() => ed.smartReframe(id))
+          if (r.error) return fail(r.error)
+          faces += r.faces
+        }
+        return ok(
+          faces
+            ? `Reframed ${plural(ids.length, 'clip')} to follow the subject`
+            : `Cropped ${plural(ids.length, 'clip')} to fill (no faces found, kept centred)`,
+        )
+      }),
+    ),
+    removeBackgroundDef.client(
+      after(async ({ clip_id, mode = 'remove' }) => {
+        const c = findClip(ed.doc, clip_id)?.clip
+        if (c?.type !== 'media') return fail(`No video clip ${clip_id}`)
+        await asAi(() =>
+          ed.setBackground(
+            clip_id,
+            mode === 'none'
+              ? null
+              : mode === 'remove'
+                ? { mode: 'remove', color: '#00ff00', similarity: 0.35 }
+                : { mode: 'chroma', color: mode === 'blue-screen' ? '#0047bb' : '#00ff00', similarity: 0.35 },
+          ),
+        )
+        return ok(
+          mode === 'none'
+            ? 'Restored the background'
+            : mode === 'remove'
+              ? 'Removed the background'
+              : `Keyed out the ${mode}`,
+        )
+      }),
+    ),
+    setBlendDef.client(
+      after(({ clip_id, blend }) => {
+        if (!findClip(ed.doc, clip_id)) return fail(`No clip ${clip_id}`)
+        apply(`Blend ${blend}`, (d) => setBlend(d, clip_id, blend))
+        return ok(`Set ${clip_id} to ${blend}`)
+      }),
+    ),
+    updateClipDef.client(
+      after(({ clip_id, start_sec, duration_sec, position, scale, text }) => {
+        const f = findClip(ed.doc, clip_id)
+        if (!f) return fail(`No clip ${clip_id}`)
+        if (text !== undefined && f.clip.type !== 'text') return fail('Only text clips have text')
+        const changes: string[] = []
+        let blocked = false
+        apply('Update clip', (d) => {
+          if (start_sec !== undefined) {
+            if (moveClip(d, clip_id, US(start_sec))) changes.push(`moved to ${start_sec}s`)
+            else blocked = true
+          }
+          if (duration_sec !== undefined) {
+            const c = findClip(d, clip_id)!.clip
+            trimEnd(d, clip_id, c.start + US(duration_sec))
+            changes.push(`${duration_sec}s long`)
+          }
+          if (position) {
+            updateClip(d, clip_id, { transform: placeAt(position, d.canvas.width, d.canvas.height) })
+            changes.push(`placed ${position}`)
+          }
+          if (scale !== undefined) {
+            updateClip(d, clip_id, { transform: { scale } })
+            changes.push(`${Math.round(scale * 100)}% size`)
+          }
+          if (text !== undefined) {
+            updateClip(d, clip_id, { text })
+            changes.push(`text "${text}"`)
+          }
+        })
+        if (blocked && !changes.length) return fail(`Can't move ${clip_id} there: another clip is in the way`)
+        return changes.length ? ok(`Updated the clip: ${changes.join(', ')}`) : fail('Nothing to change')
+      }),
+    ),
+    deleteClipsDef.client(
+      after(({ clip_ids }) => {
+        const ids = clip_ids.filter((id) => findClip(ed.doc, id))
+        if (!ids.length) return fail('None of those clips exist')
+        apply('Delete clips', (d) => {
+          deleteClips(d, ids, true)
+          pruneTracks(d)
+        })
+        ed.select([])
+        return ok(`Deleted ${plural(ids.length, 'clip')}`)
       }),
     ),
   )

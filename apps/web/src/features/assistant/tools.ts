@@ -1,3 +1,12 @@
+import {
+  ANIM_IN,
+  ANIM_LOOP,
+  ANIM_OUT,
+  BLEND_MODES,
+  EFFECT_KINDS,
+  FILTER_IDS,
+  TRANSITION_KINDS,
+} from '@frameloom/schema'
 import { toolDefinition } from '@tanstack/ai'
 import { z } from 'zod'
 
@@ -6,7 +15,11 @@ import { z } from 'zod'
  * the open project, and every call becomes an undoable step.
  */
 const sec = (d: string) => z.number().min(0).meta({ description: d })
-const result = z.object({ ok: z.boolean(), summary: z.string() })
+const result = z.object({
+  ok: z.boolean(),
+  summary: z.string(),
+  clip_id: z.string().optional().meta({ description: 'Id of a clip the tool created' }),
+})
 
 export const getTimelineDef = toolDefinition({
   name: 'get_timeline',
@@ -148,6 +161,157 @@ export const seekDef = toolDefinition({
   outputSchema: result,
 })
 
+const clipIds = z
+  .array(z.string())
+  .optional()
+  .meta({ description: 'Clip ids; omit for every clip on the main video track' })
+
+export const applyFilterDef = toolDefinition({
+  name: 'apply_filter',
+  description:
+    'Apply a colour look (filter) to clips. Looks: vivid, warm, cool, mono (B&W), noir, vintage, matte, cinematic, teal-orange, dreamy, retro, punch. Use "none" to remove.',
+  inputSchema: z.object({
+    filter: z.enum([...FILTER_IDS, 'none']),
+    intensity: z.number().min(0).max(1).default(0.8),
+    clip_ids: clipIds,
+  }),
+  outputSchema: result,
+})
+
+export const addEffectDef = toolDefinition({
+  name: 'add_effect',
+  description:
+    'Add a visual effect to clips (blur, vignette, grain, rgb-split glitch, pixelate, shake, zoom-pulse on beats, strobe, scanlines/VHS, mirror, invert, glow, letterbox cinema bars). intensity 0 removes it.',
+  inputSchema: z.object({
+    effect: z.enum(EFFECT_KINDS),
+    intensity: z.number().min(0).max(1).default(0.6),
+    clip_ids: clipIds,
+  }),
+  outputSchema: result,
+})
+
+export const addTransitionDef = toolDefinition({
+  name: 'add_transition',
+  description:
+    'Add a transition at cuts between clips that touch. Without clip_id it applies to every cut on the main track; clip_id is the clip AFTER the cut. Use "none" to remove.',
+  inputSchema: z.object({
+    transition: z.enum([...TRANSITION_KINDS, 'none']),
+    duration_sec: z.number().min(0.1).max(3).default(0.5),
+    clip_id: z.string().optional(),
+  }),
+  outputSchema: result,
+})
+
+export const addStickerDef = toolDefinition({
+  name: 'add_sticker',
+  description:
+    'Add a sticker: an emoji (e.g. "🔥") or a shape/label: arrow, circle, star, heart, burst, bubble, check, cross, underline, subscribe, new, sale, follow, wow, live.',
+  inputSchema: z.object({
+    sticker: z.string().min(1),
+    start_sec: sec('When it appears'),
+    duration_sec: z.number().positive().default(2.5),
+    position: z
+      .enum(['top', 'middle', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'])
+      .default('top-right'),
+    color: z.string().optional().meta({ description: 'Hex colour for shapes/labels' }),
+  }),
+  outputSchema: result,
+})
+
+export const animateClipDef = toolDefinition({
+  name: 'animate_clip',
+  description:
+    'Set entrance/exit/loop animations on a text, sticker or video clip. Entrances: fade, pop, slide-up, slide-down, slide-left, slide-right, zoom, spin, typewriter (text), blur. Loops: pulse, wiggle, float, spin, blink.',
+  inputSchema: z.object({
+    clip_id: z.string(),
+    in: z.enum([...ANIM_IN, 'none']).optional(),
+    out: z.enum([...ANIM_OUT, 'none']).optional(),
+    loop: z.enum([...ANIM_LOOP, 'none']).optional(),
+    duration_sec: z.number().min(0.1).max(3).default(0.5),
+  }),
+  outputSchema: result,
+})
+
+export const keyframeDef = toolDefinition({
+  name: 'animate_property',
+  description:
+    'Keyframe a clip property over time, e.g. a slow zoom (scale 1 → 1.2) or a pan. Times are timeline seconds inside the clip. Properties: x, y (pixels from centre), scale (1 = 100%), rotation (degrees), opacity (0–1).',
+  inputSchema: z.object({
+    clip_id: z.string(),
+    property: z.enum(['x', 'y', 'scale', 'rotation', 'opacity']),
+    keys: z
+      .array(z.object({ time_sec: z.number().min(0), value: z.number() }))
+      .min(1)
+      .max(20),
+  }),
+  outputSchema: result,
+})
+
+export const beatSyncDef = toolDefinition({
+  name: 'sync_to_beat',
+  description: 'Detect the beat of the music track and trim main-track clips so every cut lands on a beat.',
+  inputSchema: z.object({ every_n_beats: z.number().int().min(1).max(8).default(1) }),
+  outputSchema: result,
+})
+
+export const duckMusicDef = toolDefinition({
+  name: 'duck_music',
+  description: 'Lower the music automatically while someone is speaking (audio ducking).',
+  inputSchema: z.object({
+    level: z.number().min(0).max(1).default(0.25).meta({ description: 'Music volume under speech' }),
+  }),
+  outputSchema: result,
+})
+
+export const smartReframeDef = toolDefinition({
+  name: 'smart_reframe',
+  description:
+    'Crop a clip to fill the frame and pan to follow the person/face (use after changing aspect ratio, e.g. 16:9 footage in a 9:16 video). Without clip_id it reframes every main-track video clip.',
+  inputSchema: z.object({ clip_id: z.string().optional() }),
+  outputSchema: result,
+})
+
+export const removeBackgroundDef = toolDefinition({
+  name: 'remove_background',
+  description:
+    'Cut the person out of a clip (on-device AI segmentation) or key out a green/blue screen. mode "none" restores the background.',
+  inputSchema: z.object({
+    clip_id: z.string(),
+    mode: z.enum(['remove', 'green-screen', 'blue-screen', 'none']).default('remove'),
+  }),
+  outputSchema: result,
+})
+
+export const setBlendDef = toolDefinition({
+  name: 'set_blend',
+  description: 'Set how a clip blends with what is below it (for overlays): normal, multiply, screen, overlay, etc.',
+  inputSchema: z.object({ clip_id: z.string(), blend: z.enum(BLEND_MODES) }),
+  outputSchema: result,
+})
+
+export const updateClipDef = toolDefinition({
+  name: 'update_clip',
+  description:
+    'Change an existing clip (text, sticker, video): move it in time, change its length, or place/size it on screen. Use this to fix something you added instead of adding another copy.',
+  inputSchema: z.object({
+    clip_id: z.string(),
+    start_sec: sec('New start on the timeline').optional(),
+    duration_sec: z.number().positive().optional(),
+    position: z.enum(['top', 'middle', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right']).optional(),
+    scale: z.number().min(0.1).max(4).optional().meta({ description: '1 = original size' }),
+    text: z.string().optional().meta({ description: 'New text (text clips only)' }),
+  }),
+  outputSchema: result,
+})
+
+export const deleteClipsDef = toolDefinition({
+  name: 'delete_clips',
+  description:
+    'Delete clips by id (e.g. a duplicate sticker or a wrong title). Video clips on the main track close the gap.',
+  inputSchema: z.object({ clip_ids: z.array(z.string()).min(1) }),
+  outputSchema: result,
+})
+
 export const editorToolDefs = [
   getTimelineDef,
   splitAtDef,
@@ -164,6 +328,19 @@ export const editorToolDefs = [
   adjustColorDef,
   addFadeDef,
   seekDef,
+  applyFilterDef,
+  addEffectDef,
+  addTransitionDef,
+  addStickerDef,
+  animateClipDef,
+  keyframeDef,
+  beatSyncDef,
+  duckMusicDef,
+  smartReframeDef,
+  removeBackgroundDef,
+  setBlendDef,
+  updateClipDef,
+  deleteClipsDef,
 ] as const
 
 export const ASSISTANT_MODELS = [
@@ -188,4 +365,7 @@ Rules:
 - Prefer the smallest set of tool calls that does what was asked. Never invent clip ids.
 - Captions and filler/silence removal run on the user's device; they may take a moment.
 - After editing, reply in 1–3 short sentences saying what you changed and why (for example which part you kept as the hook). Do not list tool names.
+- Looks: filters set the colour grade, effects add texture/motion, transitions go at cuts, stickers and text animations add energy. Keep it tasteful unless asked otherwise.
+- For vertical versions of landscape footage: set_aspect_ratio then smart_reframe.
+- To fix something you already added (wrong time, place or text), use update_clip or delete_clips on its id. Never add a second copy to correct the first.
 - If something can't be done with the tools, say so plainly and suggest the closest alternative.`

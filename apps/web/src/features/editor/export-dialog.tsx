@@ -1,6 +1,13 @@
-import { projectDuration } from '@frameloom/engine'
-import { ExportCancelled, exportProject, exportSize } from '@frameloom/engine/browser'
-import { CheckCircle2, Download, Loader2 } from 'lucide-react'
+import { projectDuration, subtitleCues, toSubtitles } from '@frameloom/engine'
+import {
+  ExportCancelled,
+  type ExportFormat,
+  exportProject,
+  exportSize,
+  GIF_MAX_FPS,
+  GIF_MAX_SHORT_EDGE,
+} from '@frameloom/engine/browser'
+import { CheckCircle2, Download, FileText, Loader2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -16,6 +23,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { visionProcessors } from '@/features/vision/vision'
 import { cn } from '@/lib/utils'
 import { useDoc, useEditor } from './context'
 
@@ -29,7 +38,27 @@ type Phase =
   | { kind: 'running'; label: string; progress: number; eta: number | null }
   | { kind: 'done'; url: string; size: number; name: string }
 
-const RES = [480, 720, 1080] as const
+const RES = [480, 720, 1080, 1440, 2160] as const
+const RES_LABEL: Record<(typeof RES)[number], string> = {
+  480: '480p',
+  720: '720p',
+  1080: '1080p',
+  1440: '2K',
+  2160: '4K',
+}
+const FORMATS: { id: ExportFormat; label: string }[] = [
+  { id: 'mp4', label: 'MP4 (H.264)' },
+  { id: 'webm', label: 'WebM (VP9)' },
+  { id: 'gif', label: 'GIF (no sound)' },
+  { id: 'audio', label: 'Audio only' },
+]
+
+function download(url: string, file: string) {
+  const a = document.createElement('a')
+  a.href = url
+  a.download = file
+  a.click()
+}
 
 function slug(s: string) {
   return (
@@ -45,11 +74,15 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
   const { doc } = useDoc()
   const [res, setRes] = useState<(typeof RES)[number]>(1080)
   const [fps, setFps] = useState(String(doc.canvas.fps))
-  const [format, setFormat] = useState<'mp4' | 'webm'>('mp4')
+  const [format, setFormat] = useState<ExportFormat>('mp4')
+  const [burn, setBurn] = useState(true)
+  const cues = subtitleCues(doc).length
   const [name, setName] = useState(() => slug(doc.name))
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const abort = useRef<AbortController | null>(null)
-  const size = exportSize(doc, res)
+  const gif = format === 'gif'
+  const audioOnly = format === 'audio'
+  const size = exportSize(doc, gif ? Math.min(res, GIF_MAX_SHORT_EDGE) : res)
   const empty = projectDuration(doc) <= 0
 
   async function run() {
@@ -61,6 +94,8 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
         height: res,
         fps: Number(fps),
         format,
+        burnCaptions: burn,
+        processors: visionProcessors,
         signal: abort.current.signal,
         onProgress: (p) =>
           setPhase({
@@ -71,13 +106,10 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
             eta: p.etaSec,
           }),
       })
-      const file = `${name || 'frameloom-export'}.${format}`
+      const file = `${name || 'frameloom-export'}.${out.extension}`
       const url = URL.createObjectURL(out.blob)
       setPhase({ kind: 'done', url, size: out.blob.size, name: file })
-      const a = document.createElement('a')
-      a.href = url
-      a.download = file
-      a.click()
+      download(url, file)
     } catch (e) {
       if (e instanceof ExportCancelled) setPhase({ kind: 'idle' })
       else {
@@ -129,7 +161,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
             </div>
             <div className="grid gap-2">
               <span className="text-sm font-medium">Resolution</span>
-              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Resolution">
+              <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label="Resolution">
                 {RES.map((r) => (
                   <Button
                     key={r}
@@ -137,27 +169,29 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                     variant="outline"
                     role="radio"
                     aria-checked={res === r}
-                    disabled={phase.kind === 'running'}
-                    className={cn(res === r && 'border-primary/50 bg-primary/10 text-primary-text')}
+                    disabled={phase.kind === 'running' || audioOnly || (gif && r > GIF_MAX_SHORT_EDGE)}
+                    className={cn('px-0', res === r && 'border-primary/50 bg-primary/10 text-primary-text')}
                     onClick={() => setRes(r)}
                   >
-                    {r}p
+                    {RES_LABEL[r]}
                   </Button>
                 ))}
               </div>
               <span className="font-mono text-xs text-muted-foreground">
-                {size.width} × {size.height}
+                {audioOnly
+                  ? 'Audio only: AAC (.m4a), or WAV where AAC isn’t available'
+                  : `${size.width} × ${size.height}${gif ? ` · GIFs are capped at ${GIF_MAX_SHORT_EDGE}p, ${GIF_MAX_FPS} fps` : res >= 2160 ? ' · 4K needs a browser with 4K encoding' : ''}`}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="grid gap-2">
                 <Label>Frame rate</Label>
-                <Select value={fps} onValueChange={setFps} disabled={phase.kind === 'running'}>
+                <Select value={fps} onValueChange={setFps} disabled={phase.kind === 'running' || audioOnly}>
                   <SelectTrigger className="w-full" aria-label="Frame rate">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {['24', '25', '30', '60'].map((f) => (
+                    {(gif ? ['10', '12', '15'] : ['24', '25', '30', '60']).map((f) => (
                       <SelectItem key={f} value={f}>
                         {f} fps
                       </SelectItem>
@@ -169,19 +203,65 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                 <Label>Format</Label>
                 <Select
                   value={format}
-                  onValueChange={(v) => setFormat(v as 'mp4' | 'webm')}
+                  onValueChange={(v) => {
+                    const f = v as ExportFormat
+                    setFormat(f)
+                    if (f === 'gif') {
+                      setFps(String(GIF_MAX_FPS))
+                      setRes((r) => (r > GIF_MAX_SHORT_EDGE ? 480 : r))
+                    } else if (format === 'gif') setFps(String(doc.canvas.fps))
+                  }}
                   disabled={phase.kind === 'running'}
                 >
                   <SelectTrigger className="w-full" aria-label="Format">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="mp4">MP4 (H.264)</SelectItem>
-                    <SelectItem value="webm">WebM (VP9)</SelectItem>
+                    {FORMATS.map((f) => (
+                      <SelectItem key={f.id} value={f.id}>
+                        {f.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
             </div>
+            {cues > 0 && (
+              <div className="flex flex-col gap-3 rounded-lg border p-3">
+                {!audioOnly && (
+                  <div className="flex items-center justify-between text-sm">
+                    <Label htmlFor="burn-captions">Burn captions into the video</Label>
+                    <Switch
+                      id="burn-captions"
+                      checked={burn}
+                      onCheckedChange={setBurn}
+                      disabled={phase.kind === 'running'}
+                    />
+                  </div>
+                )}
+                <div className="flex items-center gap-2 text-sm">
+                  <FileText className="size-4 text-muted-foreground" />
+                  <span className="flex-1">Subtitle file ({cues} cues)</span>
+                  {(['srt', 'vtt'] as const).map((f) => (
+                    <Button
+                      key={f}
+                      variant="outline"
+                      size="xs"
+                      data-testid={`download-${f}`}
+                      onClick={() => {
+                        const url = URL.createObjectURL(
+                          new Blob([toSubtitles(doc, f)], { type: f === 'srt' ? 'application/x-subrip' : 'text/vtt' }),
+                        )
+                        download(url, `${name || 'frameloom-export'}.${f}`)
+                        setTimeout(() => URL.revokeObjectURL(url), 5000)
+                      }}
+                    >
+                      .{f.toUpperCase()}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
             {phase.kind === 'running' && (
               <div className="flex flex-col gap-2" data-testid="export-progress">
                 <div className="flex items-center justify-between text-sm">
@@ -212,7 +292,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                   Cancel
                 </Button>
                 <Button onClick={run} disabled={empty} data-testid="start-export">
-                  {empty ? 'Timeline is empty' : 'Export video'}
+                  {empty ? 'Timeline is empty' : audioOnly ? 'Export audio' : gif ? 'Export GIF' : 'Export video'}
                 </Button>
               </>
             )}

@@ -1,5 +1,28 @@
-import type { CaptionClip, Clip, MediaClip, Project, TextClip } from '@frameloom/schema'
-import { fadeFactor, sourceTimeAt, visualClipsAt } from './timeline'
+import type {
+  CaptionClip,
+  Clip,
+  MediaClip,
+  Project,
+  StickerClip,
+  TextClip,
+  Transform,
+  Transition,
+} from '@frameloom/schema'
+import { coverSize, nextAdjacent, previousAdjacent, timelineBeats } from './creative'
+import {
+  type AnimState,
+  animAt,
+  clamp01,
+  filterCss,
+  filterPreset,
+  jitter,
+  keyedTransform,
+  needsPost,
+  pulseAt,
+  shapeSticker,
+  smoothstep,
+} from './looks'
+import { clipEnd, fadeFactor, frameUs, sourceTimeAt } from './timeline'
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 
@@ -9,8 +32,17 @@ export interface FrameImage {
   height: number
 }
 
-/** Supplies decoded pixels for a media clip at a source time (µs). Must be synchronous; prefetch elsewhere. */
-export type FrameLookup = (clip: MediaClip, sourceUs: number) => FrameImage | null
+/**
+ * Supplies decoded pixels for a media clip at a source time (µs). Must be synchronous; prefetch elsewhere.
+ * `hold` asks for a still frame (used by transitions so two clips of one file don't fight over a decoder).
+ */
+export type FrameLookup = (clip: MediaClip, sourceUs: number, hold: boolean) => FrameImage | null
+
+export interface FrameRequest {
+  clip: MediaClip
+  sourceUs: number
+  hold: boolean
+}
 
 export interface RenderOptions {
   /** Output pixel size; the project canvas is scaled to fit. */
@@ -18,6 +50,8 @@ export interface RenderOptions {
   height: number
   /** Draw text/media only — no background (for overlays). */
   transparent?: boolean
+  /** Skip caption tracks (export without burnt-in captions). */
+  skipCaptions?: boolean
 }
 
 /** Fit (contain) a source box into the canvas. */
@@ -27,16 +61,185 @@ export function containSize(srcW: number, srcH: number, dstW: number, dstH: numb
   return { w: srcW * s, h: srcH * s }
 }
 
+export function mediaSize(clip: MediaClip, srcW: number, srcH: number, dstW: number, dstH: number) {
+  return clip.fill ? coverSize(srcW, srcH, dstW, dstH) : containSize(srcW, srcH, dstW, dstH)
+}
+
 export function adjustFilter(c: MediaClip) {
   const { brightness, contrast, saturation } = c.adjust
   if (!brightness && !contrast && !saturation) return 'none'
   return `brightness(${1 + brightness / 100}) contrast(${1 + contrast / 100}) saturate(${1 + saturation / 100})`
 }
 
+// ── Render plan ──────────────────────────────────────────────────
+export type PlanItem =
+  | { kind: 'clip'; clip: Clip; req: FrameRequest | null }
+  | {
+      kind: 'transition'
+      a: FrameRequest
+      b: FrameRequest
+      transition: Transition
+      /** 0 → all A, 1 → all B. */
+      progress: number
+    }
+
+function transitionSpan(prev: { duration: number }, next: { duration: number }, tr: Transition) {
+  return Math.max(1, Math.min(tr.duration, prev.duration, next.duration))
+}
+
+/** Frame request for a clip outside (or inside) its own range: real frames when possible, else a held still. */
+function requestFor(p: Project, clip: MediaClip, t: number, partner: MediaClip | null): FrameRequest {
+  const end = clipEnd(clip)
+  if (t >= clip.start && t < end) return { clip, sourceUs: sourceTimeAt(clip, t), hold: false }
+  const asset = p.assets[clip.assetId]
+  if (!asset || asset.kind === 'image') return { clip, sourceUs: 0, hold: false }
+  const shared = partner?.type === 'media' && partner.assetId === clip.assetId
+  const f = frameUs(p.canvas.fps)
+  if (t >= end) {
+    const src = Math.round(clip.inPoint + (t - clip.start) * clip.speed)
+    if (!shared && src < asset.duration - f) return { clip, sourceUs: src, hold: false }
+    return { clip, sourceUs: Math.max(0, sourceTimeAt(clip, end - f)), hold: true }
+  }
+  const src = Math.round(clip.inPoint - (clip.start - t) * clip.speed)
+  if (!shared && src >= 0) return { clip, sourceUs: src, hold: false }
+  return { clip, sourceUs: clip.inPoint, hold: true }
+}
+
+/** What to draw at time t, bottom → top. Shared by preview, export and thumbnails. */
+export function renderPlan(p: Project, t: number, opts: { skipCaptions?: boolean } = {}): PlanItem[] {
+  const out: PlanItem[] = []
+  for (const track of p.tracks) {
+    if (track.kind === 'audio' || track.hidden) continue
+    if (opts.skipCaptions && track.kind === 'caption') continue
+    for (const clip of track.clips) {
+      if (t < clip.start || t >= clipEnd(clip)) continue
+      if (clip.type !== 'media') {
+        out.push({ kind: 'clip', clip, req: null })
+        continue
+      }
+      // Transition into this clip (we're in its first half)?
+      const prev = clip.transition ? previousAdjacent(p, track, clip) : null
+      if (prev?.type === 'media' && clip.transition) {
+        const d = transitionSpan(prev, clip, clip.transition)
+        if (t < clip.start + d / 2) {
+          out.push({
+            kind: 'transition',
+            a: requestFor(p, prev, t, clip),
+            b: requestFor(p, clip, t, prev),
+            transition: clip.transition,
+            progress: clamp01((t - (clip.start - d / 2)) / d),
+          })
+          continue
+        }
+      }
+      // Transition out of this clip (we're in the last half before the next clip's transition)?
+      const next = nextAdjacent(p, track, clip)
+      if (next?.type === 'media' && next.transition) {
+        const d = transitionSpan(clip, next, next.transition)
+        if (t >= next.start - d / 2) {
+          out.push({
+            kind: 'transition',
+            a: requestFor(p, clip, t, next),
+            b: requestFor(p, next, t, clip),
+            transition: next.transition,
+            progress: clamp01((t - (next.start - d / 2)) / d),
+          })
+          continue
+        }
+      }
+      out.push({ kind: 'clip', clip, req: requestFor(p, clip, t, null) })
+    }
+  }
+  return out
+}
+
+/** Every decoded frame the plan at t needs (for exact rendering: await these, then render). */
+export function frameRequests(p: Project, t: number, opts: { skipCaptions?: boolean } = {}): FrameRequest[] {
+  const out: FrameRequest[] = []
+  for (const item of renderPlan(p, t, opts)) {
+    if (item.kind === 'transition') out.push(item.a, item.b)
+    else if (item.req) out.push(item.req)
+  }
+  return out
+}
+
+export const requestKey = (r: FrameRequest) => `${r.clip.id}:${r.hold ? 'h' : 'l'}`
+
+// ── Scratch layers ───────────────────────────────────────────────
+const layers = new Map<string, OffscreenCanvas>()
+const canLayer = () => typeof OffscreenCanvas !== 'undefined'
+
+function layer(name: string, w: number, h: number) {
+  let c = layers.get(name)
+  if (!c) {
+    c = new OffscreenCanvas(w, h)
+    layers.set(name, c)
+  } else if (c.width !== w || c.height !== h) {
+    c.width = w
+    c.height = h
+  }
+  const ctx = c.getContext('2d')!
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalAlpha = 1
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.filter = 'none'
+  ctx.clearRect(0, 0, w, h)
+  return { canvas: c, ctx }
+}
+
+let grainTile: OffscreenCanvas | null = null
+function grain() {
+  if (grainTile) return grainTile
+  grainTile = new OffscreenCanvas(128, 128)
+  const g = grainTile.getContext('2d')!
+  const img = g.createImageData(128, 128)
+  let seed = 1337
+  for (let i = 0; i < img.data.length; i += 4) {
+    seed = (seed * 16807) % 2147483647
+    const v = seed % 256
+    img.data[i] = v
+    img.data[i + 1] = v
+    img.data[i + 2] = v
+    img.data[i + 3] = 255
+  }
+  g.putImageData(img, 0, 0)
+  return grainTile
+}
+
+// ── Frame ────────────────────────────────────────────────────────
+interface Env {
+  p: Project
+  t: number
+  frames: FrameLookup
+  /** Output size. */
+  W: number
+  H: number
+  kx: number
+  ky: number
+  beatsSec: number[]
+}
+
 /** Render the composited frame at timeline time t (µs). */
 export function renderFrame(ctx: Ctx2D, project: Project, t: number, frames: FrameLookup, opts: RenderOptions) {
   const { width, height } = opts
-  const k = width / project.canvas.width
+  const env: Env = {
+    p: project,
+    t,
+    frames,
+    W: width,
+    H: height,
+    kx: width / project.canvas.width,
+    ky: height / project.canvas.height,
+    beatsSec: [],
+  }
+  const plan = renderPlan(project, t, opts)
+  if (
+    plan.some(
+      (i) => i.kind === 'clip' && i.clip.type === 'media' && i.clip.effects.some((e) => e.kind === 'zoom-pulse'),
+    )
+  )
+    env.beatsSec = timelineBeats(project).map((b) => b / 1e6)
+
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   if (opts.transparent) ctx.clearRect(0, 0, width, height)
@@ -45,40 +248,474 @@ export function renderFrame(ctx: Ctx2D, project: Project, t: number, frames: Fra
     ctx.fillRect(0, 0, width, height)
   }
   // Work in project coordinates from here on.
-  ctx.scale(k, height / project.canvas.height)
+  ctx.setTransform(env.kx, 0, 0, env.ky, 0, 0)
 
-  for (const { clip } of visualClipsAt(project, t)) {
-    const alpha = clip.transform.opacity * fadeFactor(clip, t)
-    if (alpha <= 0) continue
-    if (clip.type === 'media') drawMedia(ctx, project, clip, t, alpha, frames)
-    else if (clip.type === 'text') drawText(ctx, project, clip, alpha)
-    else drawCaption(ctx, project, clip, t, alpha)
+  for (const item of plan) {
+    if (item.kind === 'transition') {
+      drawTransition(ctx, env, item)
+      continue
+    }
+    const { clip } = item
+    if (clip.type === 'media') drawMediaClip(ctx, env, clip, item.req!)
+    else if (clip.type === 'text') drawText(ctx, env, clip)
+    else if (clip.type === 'sticker') drawSticker(ctx, env, clip)
+    else drawCaption(ctx, project, clip, t, clip.transform.opacity * fadeFactor(clip, t))
   }
   ctx.restore()
 }
 
-function placed(ctx: Ctx2D, project: Project, clip: Clip, alpha: number) {
-  const { width: W, height: H } = project.canvas
-  ctx.save()
-  ctx.globalAlpha = alpha
-  ctx.translate(W / 2 + clip.transform.x, H / 2 + clip.transform.y)
-  if (clip.transform.rotation) ctx.rotate((clip.transform.rotation * Math.PI) / 180)
-  if (clip.transform.scale !== 1) ctx.scale(clip.transform.scale, clip.transform.scale)
+/** Transform + animation of a clip at time t (clamped into the clip so held frames keep their pose). */
+export function poseAt(env: Pick<Env, 'p' | 't'>, clip: Exclude<Clip, CaptionClip>) {
+  const tc = Math.max(clip.start, Math.min(clipEnd(clip) - 1, env.t))
+  const tf = keyedTransform(clip.transform, clip.keyframes, tc - clip.start)
+  const an = animAt(clip.animation, clip.start, clip.duration, tc, env.p.canvas)
+  return { tf, an }
 }
 
-function drawMedia(ctx: Ctx2D, project: Project, clip: MediaClip, t: number, alpha: number, frames: FrameLookup) {
-  const asset = project.assets[clip.assetId]
+interface Geom {
+  cx: number
+  cy: number
+  rot: number
+  scale: number
+  w: number
+  h: number
+}
+
+function geometry(
+  env: Env,
+  tf: Transform,
+  an: AnimState,
+  w: number,
+  h: number,
+  extra = { dx: 0, dy: 0, rot: 0, scale: 1 },
+): Geom {
+  return {
+    cx: env.p.canvas.width / 2 + tf.x + an.dx + extra.dx,
+    cy: env.p.canvas.height / 2 + tf.y + an.dy + extra.dy,
+    rot: tf.rotation + an.rotation + extra.rot,
+    scale: tf.scale * an.scale * extra.scale,
+    w,
+    h,
+  }
+}
+
+/** Apply a clip's placement on top of the project-space base transform. */
+function place(ctx: Ctx2D, env: Env, g: Geom) {
+  ctx.setTransform(env.kx, 0, 0, env.ky, 0, 0)
+  ctx.translate(g.cx, g.cy)
+  if (g.rot) ctx.rotate((g.rot * Math.PI) / 180)
+  if (g.scale !== 1) ctx.scale(g.scale, g.scale)
+}
+
+// ── Media ────────────────────────────────────────────────────────
+function drawMediaClip(ctx: Ctx2D, env: Env, clip: MediaClip, req: FrameRequest) {
+  // Opacity (possibly keyframed) is applied in renderMedia; here only fades.
+  const alpha = fadeFactor(clip, env.t)
+  if (alpha <= 0) return
+  const asset = env.p.assets[clip.assetId]
   if (!asset || asset.kind === 'audio') return
-  const frame = frames(clip, sourceTimeAt(clip, t))
-  if (!frame) return
-  const { w, h } = containSize(frame.width, frame.height, project.canvas.width, project.canvas.height)
-  placed(ctx, project, clip, alpha)
-  const filter = adjustFilter(clip)
-  if (filter !== 'none') ctx.filter = filter
-  ctx.drawImage(frame.image, -w / 2, -h / 2, w, h)
+  const hasTint = !!(clip.filter && filterPreset(clip.filter.id)?.tint)
+  const useLayer = canLayer() && (needsPost(clip.effects) || !!clip.mask || (clip.blend !== 'normal' && hasTint))
+  if (!useLayer) {
+    ctx.save()
+    if (clip.blend !== 'normal') ctx.globalCompositeOperation = clip.blend
+    renderMedia(ctx, env, clip, req, alpha)
+    ctx.restore()
+    return
+  }
+  const L = renderMediaLayer(env, clip, req, 'clip', alpha)
+  if (!L) return
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalCompositeOperation = clip.blend === 'normal' ? 'source-over' : clip.blend
+  ctx.drawImage(L, 0, 0)
   ctx.restore()
 }
 
+/** Draw a media clip (with filter, tint and transform-based effects) onto ctx. Returns its geometry. */
+function renderMedia(ctx: Ctx2D, env: Env, clip: MediaClip, req: FrameRequest, alpha: number): Geom | null {
+  const frame = env.frames(clip, req.sourceUs, req.hold)
+  if (!frame) return null
+  const { tf, an } = poseAt(env, clip)
+  const { w, h } = mediaSize(clip, frame.width, frame.height, env.p.canvas.width, env.p.canvas.height)
+  const sec = (env.t - clip.start) / 1e6
+  const extra = { dx: 0, dy: 0, rot: 0, scale: 1 }
+  const filters: string[] = []
+  for (const fx of clip.effects) {
+    const i = fx.intensity
+    if (i <= 0) continue
+    if (fx.kind === 'shake') {
+      const f = Math.floor(sec * 24)
+      extra.dx += jitter(f + 0.1) * env.p.canvas.width * 0.018 * i
+      extra.dy += jitter(f + 0.7) * env.p.canvas.height * 0.012 * i
+      extra.rot += jitter(f + 0.3) * 1.6 * i
+      extra.scale *= 1 + 0.04 * i
+    } else if (fx.kind === 'zoom-pulse') {
+      extra.scale *= 1 + 0.1 * i * pulseAt(env.t / 1e6, 0.5, env.beatsSec.length ? env.beatsSec : undefined)
+    } else if (fx.kind === 'blur') filters.push(`blur(${(24 * i * env.kx).toFixed(1)}px)`)
+    else if (fx.kind === 'invert') filters.push(`invert(${i.toFixed(2)})`)
+  }
+  const g = geometry(env, tf, an, w, h, extra)
+  const adj = adjustFilter(clip)
+  if (adj !== 'none') filters.unshift(adj)
+  const look = filterCss(clip.filter)
+  if (look) filters.unshift(look)
+  if (an.blur > 0) filters.push(`blur(${(an.blur * env.kx).toFixed(1)}px)`)
+
+  ctx.save()
+  place(ctx, env, g)
+  ctx.globalAlpha = alpha * tf.opacity * an.alpha
+  if (filters.length) ctx.filter = filters.join(' ')
+  ctx.drawImage(frame.image, -w / 2, -h / 2, w, h)
+  const tint = clip.filter ? filterPreset(clip.filter.id)?.tint : undefined
+  if (tint && clip.filter!.intensity > 0) {
+    ctx.filter = 'none'
+    ctx.globalCompositeOperation = tint.mode
+    ctx.globalAlpha = alpha * tf.opacity * an.alpha * tint.alpha * clip.filter!.intensity
+    ctx.fillStyle = tint.color
+    ctx.fillRect(-w / 2, -h / 2, w, h)
+  }
+  ctx.restore()
+  return g
+}
+
+/** Render a media clip into an output-size layer with post effects and mask applied. */
+function renderMediaLayer(env: Env, clip: MediaClip, req: FrameRequest, name: string, alpha: number) {
+  const { canvas: L, ctx: lc } = layer(name, env.W, env.H)
+  lc.setTransform(env.kx, 0, 0, env.ky, 0, 0)
+  const g = renderMedia(lc, env, clip, req, alpha)
+  if (!g) return null
+  const sec = (env.t - clip.start) / 1e6
+  for (const fx of clip.effects) if (fx.intensity > 0) postEffect(lc, L, env, g, fx.kind, fx.intensity, sec)
+  if (clip.mask) applyMask(lc, env, g, clip.mask)
+  return L
+}
+
+/** Clip drawing to the clip's on-screen box, then work in output pixels. */
+function inBox(c: OffscreenCanvasRenderingContext2D, env: Env, g: Geom, fn: () => void) {
+  c.save()
+  place(c, env, g)
+  c.beginPath()
+  c.rect(-g.w / 2, -g.h / 2, g.w, g.h)
+  c.clip()
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  fn()
+  c.restore()
+}
+
+function postEffect(
+  c: OffscreenCanvasRenderingContext2D,
+  L: OffscreenCanvas,
+  env: Env,
+  g: Geom,
+  kind: MediaClip['effects'][number]['kind'],
+  i: number,
+  sec: number,
+) {
+  const { W, H } = env
+  switch (kind) {
+    case 'vignette':
+      inBox(c, env, g, () => {
+        const grad = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.55)
+        grad.addColorStop(0, 'rgba(0,0,0,0)')
+        grad.addColorStop(1, `rgba(0,0,0,${(0.9 * i).toFixed(3)})`)
+        c.globalCompositeOperation = 'source-atop'
+        c.fillStyle = grad
+        c.fillRect(0, 0, W, H)
+      })
+      break
+    case 'grain':
+      inBox(c, env, g, () => {
+        const pat = c.createPattern(grain(), 'repeat')!
+        const f = Math.floor(sec * 24)
+        c.globalCompositeOperation = 'overlay'
+        c.globalAlpha = 0.45 * i
+        c.translate(((f * 37) % 128) - 128, ((f * 71) % 128) - 128)
+        c.fillStyle = pat
+        c.fillRect(0, 0, W + 256, H + 256)
+      })
+      break
+    case 'scanlines':
+      rgbSplit(c, L, W, H, 4 * i * env.kx)
+      inBox(c, env, g, () => {
+        const step = Math.max(2, Math.round(3 * env.ky))
+        c.globalCompositeOperation = 'source-atop'
+        c.fillStyle = `rgba(0,0,0,${(0.35 * i).toFixed(3)})`
+        for (let y = 0; y < H; y += step * 2) c.fillRect(0, y, W, step)
+      })
+      break
+    case 'rgb-split': {
+      const wob = 1 + 0.35 * jitter(Math.floor(sec * 12))
+      rgbSplit(c, L, W, H, 14 * i * env.kx * wob)
+      break
+    }
+    case 'pixelate': {
+      const block = Math.max(2, Math.round(36 * i * env.kx))
+      const sw = Math.max(1, Math.round(W / block))
+      const sh = Math.max(1, Math.round(H / block))
+      const { canvas: S, ctx: s } = layer('fx-small', sw, sh)
+      s.imageSmoothingEnabled = true
+      s.drawImage(L, 0, 0, sw, sh)
+      c.save()
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.clearRect(0, 0, W, H)
+      c.imageSmoothingEnabled = false
+      c.drawImage(S, 0, 0, W, H)
+      c.restore()
+      break
+    }
+    case 'strobe': {
+      const flash = i * Math.max(0, 1 - ((sec % 0.6) / 0.6) * 5)
+      if (flash > 0.01)
+        inBox(c, env, g, () => {
+          c.globalCompositeOperation = 'source-atop'
+          c.globalAlpha = Math.min(1, flash)
+          c.fillStyle = '#ffffff'
+          c.fillRect(0, 0, W, H)
+        })
+      break
+    }
+    case 'mirror': {
+      const { canvas: S, ctx: s } = layer('fx-copy', W, H)
+      s.drawImage(L, 0, 0)
+      c.save()
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.globalAlpha = i
+      c.beginPath()
+      c.rect(W / 2, 0, W / 2, H)
+      c.clip()
+      c.clearRect(W / 2, 0, W / 2, H)
+      c.translate(W, 0)
+      c.scale(-1, 1)
+      c.drawImage(S, 0, 0)
+      c.restore()
+      break
+    }
+    case 'glow': {
+      const { canvas: S, ctx: s } = layer('fx-copy', W, H)
+      s.filter = `blur(${(18 * env.kx).toFixed(1)}px) brightness(1.25)`
+      s.drawImage(L, 0, 0)
+      c.save()
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.globalCompositeOperation = 'screen'
+      c.globalAlpha = 0.85 * i
+      c.drawImage(S, 0, 0)
+      c.restore()
+      break
+    }
+    case 'letterbox': {
+      const bar = H * 0.12 * i
+      c.save()
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.fillStyle = '#000000'
+      c.fillRect(0, 0, W, bar)
+      c.fillRect(0, H - bar, W, bar)
+      c.restore()
+      break
+    }
+    default:
+      break
+  }
+}
+
+/** Split red from green+blue and offset them horizontally (additive recombine keeps colours intact at 0). */
+function rgbSplit(c: OffscreenCanvasRenderingContext2D, L: OffscreenCanvas, W: number, H: number, off: number) {
+  if (off < 0.5) return
+  const channel = (name: string, color: string) => {
+    const { canvas: S, ctx: s } = layer(name, W, H)
+    s.drawImage(L, 0, 0)
+    s.globalCompositeOperation = 'multiply'
+    s.fillStyle = color
+    s.fillRect(0, 0, W, H)
+    s.globalCompositeOperation = 'destination-in'
+    s.drawImage(L, 0, 0)
+    return S
+  }
+  const r = channel('fx-r', '#ff0000')
+  const gb = channel('fx-gb', '#00ffff')
+  c.save()
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.clearRect(0, 0, W, H)
+  c.drawImage(r, -off, 0)
+  c.globalCompositeOperation = 'lighter'
+  c.drawImage(gb, off, 0)
+  c.restore()
+}
+
+function maskPath(shape: NonNullable<MediaClip['mask']>['shape'], w: number, h: number) {
+  const path = new Path2D()
+  switch (shape) {
+    case 'circle':
+      path.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2)
+      break
+    case 'rect':
+      path.rect(-w / 2, -h / 2, w, h)
+      break
+    case 'rounded': {
+      const r = Math.min(w, h) * 0.18
+      path.roundRect(-w / 2, -h / 2, w, h, r)
+      break
+    }
+    case 'split':
+      path.rect(-w * 4, -h * 4, w * 4, h * 8)
+      break
+    case 'heart':
+    case 'star': {
+      const d =
+        shape === 'heart'
+          ? 'M50 88 C20 66 4 50 4 30 C4 16 15 6 28 6 C38 6 46 12 50 20 C54 12 62 6 72 6 C85 6 96 16 96 30 C96 50 80 66 50 88 Z'
+          : 'M50 6 L62 38 L96 38 L68 58 L79 92 L50 71 L21 92 L32 58 L4 38 L38 38 Z'
+      const m = new DOMMatrix().scale(w / 100, h / 100).translate(-50, -50)
+      path.addPath(new Path2D(d), m)
+      break
+    }
+  }
+  return path
+}
+
+function applyMask(c: OffscreenCanvasRenderingContext2D, env: Env, g: Geom, mask: NonNullable<MediaClip['mask']>) {
+  const { canvas: M, ctx: m } = layer('mask', env.W, env.H)
+  place(m, env, g)
+  m.translate((mask.x * g.w) / 2, (mask.y * g.h) / 2)
+  const feather = mask.feather * Math.min(g.w, g.h) * 0.12 * g.scale * env.kx
+  if (feather > 0.5) m.filter = `blur(${feather.toFixed(1)}px)`
+  m.fillStyle = '#000'
+  m.fill(maskPath(mask.shape, mask.width * g.w, mask.height * g.h))
+  c.save()
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.globalCompositeOperation = mask.invert ? 'destination-out' : 'destination-in'
+  c.drawImage(M, 0, 0)
+  c.restore()
+}
+
+// ── Transitions ──────────────────────────────────────────────────
+function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 'transition' }>) {
+  const alphaOf = (_c: MediaClip) => 1
+  if (!canLayer()) {
+    // No offscreen canvases (e.g. very old browsers): hard cut at the midpoint.
+    const r = item.progress < 0.5 ? item.a : item.b
+    renderMedia(ctx, env, r.clip, r, alphaOf(r.clip))
+    return
+  }
+  const A = renderMediaLayer(env, item.a.clip, item.a, 'tr-a', alphaOf(item.a.clip))
+  const B = renderMediaLayer(env, item.b.clip, item.b, 'tr-b', alphaOf(item.b.clip))
+  const { W, H } = env
+  const p = item.progress
+  const e = smoothstep(p)
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  const draw = (
+    img: OffscreenCanvas | null,
+    o: { alpha?: number; dx?: number; dy?: number; scale?: number; rot?: number; filter?: string } = {},
+  ) => {
+    if (!img) return
+    ctx.save()
+    ctx.globalAlpha = o.alpha ?? 1
+    if (o.filter) ctx.filter = o.filter
+    ctx.translate(W / 2 + (o.dx ?? 0), H / 2 + (o.dy ?? 0))
+    if (o.rot) ctx.rotate((o.rot * Math.PI) / 180)
+    if (o.scale && o.scale !== 1) ctx.scale(o.scale, o.scale)
+    ctx.drawImage(img, -W / 2, -H / 2)
+    ctx.restore()
+  }
+  const reveal = (path: Path2D) => {
+    ctx.save()
+    ctx.clip(path)
+    draw(B)
+    ctx.restore()
+  }
+  const dip = (color: string) => {
+    const first = p < 0.5
+    const k = first ? smoothstep(p * 2) : smoothstep((1 - p) * 2)
+    const img = first ? A : B
+    const name = first ? 'tr-a' : 'tr-b'
+    if (img) {
+      const c = layers.get(name)!.getContext('2d')!
+      c.save()
+      c.setTransform(1, 0, 0, 1, 0, 0)
+      c.globalCompositeOperation = 'source-atop'
+      c.globalAlpha = k
+      c.fillStyle = color
+      c.fillRect(0, 0, W, H)
+      c.restore()
+    }
+    draw(img)
+  }
+  switch (item.transition.kind) {
+    case 'dissolve':
+      draw(A)
+      draw(B, { alpha: e })
+      break
+    case 'dip-black':
+      dip('#000000')
+      break
+    case 'dip-white':
+      dip('#ffffff')
+      break
+    case 'wipe-left': {
+      draw(A)
+      const r = new Path2D()
+      r.rect(W * (1 - e), 0, W * e + 1, H)
+      reveal(r)
+      break
+    }
+    case 'wipe-right': {
+      draw(A)
+      const r = new Path2D()
+      r.rect(0, 0, W * e, H)
+      reveal(r)
+      break
+    }
+    case 'wipe-up': {
+      draw(A)
+      const r = new Path2D()
+      r.rect(0, H * (1 - e), W, H * e + 1)
+      reveal(r)
+      break
+    }
+    case 'slide-left':
+      draw(A, { dx: -W * e * 0.3, alpha: 1 - e * 0.4 })
+      draw(B, { dx: W * (1 - e) })
+      break
+    case 'slide-right':
+      draw(A, { dx: W * e * 0.3, alpha: 1 - e * 0.4 })
+      draw(B, { dx: -W * (1 - e) })
+      break
+    case 'push-up':
+      draw(A, { dy: -H * e })
+      draw(B, { dy: H * (1 - e) })
+      break
+    case 'zoom-in':
+      draw(A, { scale: 1 + 0.6 * e, alpha: 1 - e })
+      draw(B, { scale: 0.7 + 0.3 * e, alpha: e })
+      break
+    case 'zoom-out':
+      draw(A, { scale: 1 - 0.3 * e, alpha: 1 - e })
+      draw(B, { scale: 1.4 - 0.4 * e, alpha: e })
+      break
+    case 'circle': {
+      draw(A)
+      const r = new Path2D()
+      r.arc(W / 2, H / 2, (Math.hypot(W, H) / 2) * e, 0, Math.PI * 2)
+      reveal(r)
+      break
+    }
+    case 'blur': {
+      const b = Math.sin(p * Math.PI) * 28 * env.kx
+      const f = b > 0.5 ? `blur(${b.toFixed(1)}px)` : undefined
+      draw(A, { filter: f })
+      draw(B, { filter: f, alpha: e })
+      break
+    }
+    case 'spin':
+      draw(A, { rot: 180 * e, scale: 1 - 0.8 * e, alpha: 1 - e })
+      draw(B, { rot: -180 * (1 - e), scale: 0.2 + 0.8 * e, alpha: e })
+      break
+  }
+  ctx.restore()
+}
+
+// ── Text ─────────────────────────────────────────────────────────
 /** Word-wrap text into lines that fit maxWidth. */
 export function wrapLines(ctx: Pick<Ctx2D, 'measureText'>, text: string, maxWidth: number) {
   const out: string[] = []
@@ -116,20 +753,37 @@ export function textBox(ctx: Ctx2D, project: Project, clip: TextClip) {
   return { lines, lineH, widths, width: Math.max(0, ...widths), height: lines.length * lineH }
 }
 
-function drawText(ctx: Ctx2D, project: Project, clip: TextClip, alpha: number) {
+function placeClip(ctx: Ctx2D, env: Env, clip: TextClip | StickerClip) {
+  const alpha = fadeFactor(clip, env.t)
+  const { tf, an } = poseAt(env, clip)
+  const g = geometry(env, tf, an, 0, 0)
+  ctx.save()
+  place(ctx, env, g)
+  ctx.globalAlpha = alpha * tf.opacity * an.alpha
+  if (clip.blend !== 'normal') ctx.globalCompositeOperation = clip.blend
+  if (an.blur > 0) ctx.filter = `blur(${(an.blur * env.kx).toFixed(1)}px)`
+  return an
+}
+
+function drawText(ctx: Ctx2D, env: Env, clip: TextClip) {
   const s = clip.style
-  placed(ctx, project, clip, alpha)
-  const box = textBox(ctx, project, clip)
+  const an = placeClip(ctx, env, clip)
+  const box = textBox(ctx, env.p, clip)
   ctx.textBaseline = 'middle'
   ctx.textAlign = s.align
   const x = s.align === 'left' ? -box.width / 2 : s.align === 'right' ? box.width / 2 : 0
   const top = -box.height / 2
-  box.lines.forEach((line, i) => {
+  // Typewriter: reveal characters in reading order while keeping the final layout.
+  let budget = an.reveal >= 1 ? Number.POSITIVE_INFINITY : Math.floor(box.lines.join('').length * an.reveal)
+  box.lines.forEach((full, i) => {
+    if (budget <= 0) return
+    const line = full.slice(0, budget)
+    budget -= full.length
     const y = top + box.lineH * (i + 0.5)
     if (s.background) {
-      const w = box.widths[i]!
+      const w = budget === Number.POSITIVE_INFINITY || line === full ? box.widths[i]! : ctx.measureText(line).width
       const padX = s.fontSize * 0.25
-      const left = s.align === 'left' ? x : s.align === 'right' ? x - w : x - w / 2
+      const left = s.align === 'left' ? x : s.align === 'right' ? x - box.widths[i]! : x - box.widths[i]! / 2
       ctx.fillStyle = s.background
       roundRect(ctx, left - padX, y - box.lineH / 2, w + padX * 2, box.lineH, s.fontSize * 0.14)
       ctx.fill()
@@ -139,14 +793,25 @@ function drawText(ctx: Ctx2D, project: Project, clip: TextClip, alpha: number) {
       ctx.shadowBlur = s.fontSize * 0.18
       ctx.shadowOffsetY = s.fontSize * 0.04
     }
+    // Partial lines are drawn left-anchored where the full line would start, so letters don't slide.
+    const partial = line !== full
+    const lx = partial
+      ? s.align === 'left'
+        ? x
+        : s.align === 'right'
+          ? x - box.widths[i]!
+          : x - box.widths[i]! / 2
+      : x
+    if (partial) ctx.textAlign = 'left'
     if (s.strokeColor && s.strokeWidth > 0) {
       ctx.lineJoin = 'round'
       ctx.strokeStyle = s.strokeColor
       ctx.lineWidth = s.strokeWidth * 2
-      ctx.strokeText(line, x, y)
+      ctx.strokeText(line, lx, y)
     }
     ctx.fillStyle = s.color
-    ctx.fillText(line, x, y)
+    ctx.fillText(line, lx, y)
+    ctx.textAlign = s.align
     ctx.shadowColor = 'transparent'
   })
   ctx.restore()
@@ -162,6 +827,97 @@ function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: nu
   ctx.closePath()
 }
 
+// ── Stickers ─────────────────────────────────────────────────────
+const paths = new Map<string, Path2D>()
+const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'
+
+export const stickerBaseSize = (p: Project) => Math.round(Math.min(p.canvas.width, p.canvas.height) * 0.3)
+
+function luminance(hex: string) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  if (!m) return 1
+  const n = Number.parseInt(m[1]!, 16)
+  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+}
+
+/** Untransformed sticker size in project pixels. */
+export function stickerBox(ctx: Ctx2D, p: Project, clip: StickerClip) {
+  const size = stickerBaseSize(p)
+  if (clip.sticker.startsWith('shape:')) {
+    const s = shapeSticker(clip.sticker.slice(6))
+    if (s?.badge) {
+      ctx.font = `800 ${Math.round(size * 0.24)}px "Geist Variable", system-ui, sans-serif`
+      const tw = ctx.measureText(s.badge).width
+      return { w: tw + size * 0.36, h: size * 0.42 }
+    }
+  }
+  return { w: size, h: size }
+}
+
+function drawSticker(ctx: Ctx2D, env: Env, clip: StickerClip) {
+  placeClip(ctx, env, clip)
+  const size = stickerBaseSize(env.p)
+  if (clip.sticker.startsWith('emoji:')) {
+    ctx.font = `${size}px ${EMOJI_FONT}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.shadowColor = 'rgba(0,0,0,0.35)'
+    ctx.shadowBlur = size * 0.06
+    ctx.shadowOffsetY = size * 0.02
+    ctx.fillText(clip.sticker.slice(6), 0, size * 0.04)
+    ctx.restore()
+    return
+  }
+  const s = shapeSticker(clip.sticker.slice(6))
+  if (!s) {
+    ctx.restore()
+    return
+  }
+  if (s.badge) {
+    const box = stickerBox(ctx, env.p, clip)
+    ctx.shadowColor = 'rgba(0,0,0,0.35)'
+    ctx.shadowBlur = size * 0.05
+    ctx.shadowOffsetY = size * 0.02
+    ctx.fillStyle = clip.color
+    roundRect(ctx, -box.w / 2, -box.h / 2, box.w, box.h, box.h / 2)
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    ctx.font = `800 ${Math.round(size * 0.24)}px "Geist Variable", system-ui, sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillStyle = luminance(clip.color) > 0.6 ? '#0a0a0a' : '#ffffff'
+    ctx.fillText(s.badge, 0, size * 0.01)
+    ctx.restore()
+    return
+  }
+  let path = paths.get(s.id)
+  if (!path) {
+    path = new Path2D(s.path)
+    paths.set(s.id, path)
+  }
+  ctx.scale(size / 100, size / 100)
+  ctx.translate(-50, -50)
+  ctx.shadowColor = 'rgba(0,0,0,0.35)'
+  ctx.shadowBlur = 4
+  ctx.shadowOffsetY = 1.5
+  if (s.stroke) {
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = s.stroke
+    ctx.strokeStyle = clip.color
+    ctx.stroke(path)
+  } else {
+    ctx.fillStyle = clip.color
+    ctx.fill(path)
+    ctx.shadowColor = 'transparent'
+    ctx.lineWidth = 2.5
+    ctx.strokeStyle = luminance(clip.color) > 0.6 ? 'rgba(0,0,0,0.35)' : 'rgba(255,255,255,0.5)'
+    ctx.stroke(path)
+  }
+  ctx.restore()
+}
+
+// ── Captions ─────────────────────────────────────────────────────
 /** Layout of caption words into centred lines (project coordinates, relative to the caption centre). */
 export function captionLayout(ctx: Ctx2D, project: Project, clip: CaptionClip) {
   const st = project.captionStyle
@@ -276,6 +1032,7 @@ function drawCaption(ctx: Ctx2D, project: Project, clip: CaptionClip, t: number,
   ctx.restore()
 }
 
+// ── Hit testing ──────────────────────────────────────────────────
 /** Hit-test: topmost visual clip at canvas point (project coords). */
 export function clipAtPoint(
   ctx: Ctx2D,
@@ -285,8 +1042,10 @@ export function clipAtPoint(
   py: number,
   sizes: (c: MediaClip) => { w: number; h: number } | null,
 ) {
-  const list = visualClipsAt(project, t).reverse()
-  for (const { clip } of list) {
+  const list = renderPlan(project, t)
+    .flatMap((i) => (i.kind === 'clip' ? [i.clip] : [i.progress < 0.5 ? i.a.clip : i.b.clip]))
+    .reverse()
+  for (const clip of list) {
     let w = 0
     let h = 0
     if (clip.type === 'caption') {
@@ -302,20 +1061,25 @@ export function clipAtPoint(
       const b = textBox(ctx, project, clip)
       w = b.width
       h = b.height
+    } else if (clip.type === 'sticker') {
+      const b = stickerBox(ctx, project, clip)
+      w = b.w
+      h = b.h
     } else {
       const s = sizes(clip)
       if (!s) continue
-      const fit = containSize(s.w, s.h, project.canvas.width, project.canvas.height)
+      const fit = mediaSize(clip, s.w, s.h, project.canvas.width, project.canvas.height)
       w = fit.w
       h = fit.h
     }
-    const cx = project.canvas.width / 2 + clip.transform.x
-    const cy = project.canvas.height / 2 + clip.transform.y
-    const a = (-clip.transform.rotation * Math.PI) / 180
+    const tf = keyedTransform(clip.transform, clip.keyframes, t - clip.start)
+    const cx = project.canvas.width / 2 + tf.x
+    const cy = project.canvas.height / 2 + tf.y
+    const a = (-tf.rotation * Math.PI) / 180
     const dx = px - cx
     const dy = py - cy
-    const lx = (dx * Math.cos(a) - dy * Math.sin(a)) / clip.transform.scale
-    const ly = (dx * Math.sin(a) + dy * Math.cos(a)) / clip.transform.scale
+    const lx = (dx * Math.cos(a) - dy * Math.sin(a)) / tf.scale
+    const ly = (dx * Math.sin(a) + dy * Math.cos(a)) / tf.scale
     if (Math.abs(lx) <= w / 2 && Math.abs(ly) <= h / 2) return { clip, w, h }
   }
   return null

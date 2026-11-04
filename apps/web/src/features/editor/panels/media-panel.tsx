@@ -1,5 +1,5 @@
 import { formatTime } from '@frameloom/engine'
-import { AlertTriangle, Music, Plus, Upload } from 'lucide-react'
+import { AlertTriangle, AudioLines, Layers, Loader2, Music, Plus, Upload, Volume1 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -131,7 +131,23 @@ export function MediaPanel({ kind }: { kind: 'visual' | 'audio' }) {
                   <Plus className="size-5 text-white" />
                 </span>
               </button>
-              {kind !== 'audio' && <span className="truncate text-xs text-sidebar-foreground">{a.name}</span>}
+              {kind !== 'audio' && (
+                <div className="flex items-center gap-1">
+                  <span className="min-w-0 flex-1 truncate text-xs text-sidebar-foreground">{a.name}</span>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Add ${a.name} as overlay`}
+                    title="Add as overlay (picture-in-picture)"
+                    onClick={() => ed.addOverlay(a.id)}
+                  >
+                    <Layers />
+                  </Button>
+                </div>
+              )}
+              {kind === 'audio' && doc.beats[a.id] && (
+                <span className="text-[11px] text-muted-foreground">{doc.beats[a.id]!.length} beats detected</span>
+              )}
               {up && up.status === 'uploading' && (
                 <Progress value={up.progress * 100} className="h-1" aria-label={`Uploading ${a.name}`} />
               )}
@@ -139,6 +155,75 @@ export function MediaPanel({ kind }: { kind: 'visual' | 'audio' }) {
           )
         })}
       </div>
+      {kind === 'audio' && <MusicTools />}
     </section>
+  )
+}
+
+/** Beat sync and ducking: the two things people do with music under a talking video. */
+function MusicTools() {
+  const ed = useEditor()
+  const { doc } = useDoc()
+  const [busy, setBusy] = useState<null | 'beats' | 'duck'>(null)
+  const hasMusic = doc.tracks.some((t) => t.kind === 'audio' && t.clips.length > 0)
+  const ducked = doc.tracks.some(
+    (t) => t.kind === 'audio' && t.clips.some((c) => c.type === 'media' && c.volumeEnvelope.length),
+  )
+  const run = async (kind: 'beats' | 'duck', fn: () => Promise<void>) => {
+    setBusy(kind)
+    try {
+      await fn()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Something went wrong')
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <div className="mt-auto flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
+      <h3 className="text-xs font-medium text-muted-foreground">Music tools</h3>
+      <Button
+        variant="ai"
+        size="sm"
+        disabled={!hasMusic || busy !== null}
+        data-testid="beat-sync"
+        onClick={() =>
+          run('beats', async () => {
+            const r = await ed.beatSync()
+            if ('error' in r) toast.error(r.error)
+            else
+              toast.success(
+                r.changed
+                  ? `Synced ${r.changed} cut${r.changed === 1 ? '' : 's'} to the beat`
+                  : `Found ${r.beats} beats; cuts already on the beat`,
+                { action: { label: 'Undo', onClick: () => ed.undo() } },
+              )
+          })
+        }
+      >
+        {busy === 'beats' ? <Loader2 className="animate-spin" /> : <AudioLines />}
+        Sync cuts to the beat
+      </Button>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={!hasMusic || busy !== null}
+        data-testid="duck-music"
+        onClick={() =>
+          run('duck', async () => {
+            const r = await ed.duckMusic()
+            if ('error' in r) toast.error(r.error)
+            else
+              toast.success(`Music lowered under ${r.ranges} stretches of speech`, {
+                action: { label: 'Undo', onClick: () => ed.undo() },
+              })
+          })
+        }
+      >
+        {busy === 'duck' ? <Loader2 className="animate-spin" /> : <Volume1 />}
+        {ducked ? 'Re-duck music under voice' : 'Duck music under voice'}
+      </Button>
+      {!hasMusic && <p className="text-xs text-muted-foreground">Add a song to the timeline to use these.</p>}
+    </div>
   )
 }

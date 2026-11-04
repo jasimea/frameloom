@@ -1,3 +1,4 @@
+export * from './exact'
 export * from './exporter'
 export * from './frames'
 export * from './media'

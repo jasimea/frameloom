@@ -2,15 +2,31 @@ import {
   clipEnd,
   formatTime,
   moveClip,
+  previousAdjacent,
   projectDuration,
   setTrackFlag,
   snapPoints,
   snapTime,
+  stickerLabel,
+  timelineBeats,
   trimEnd,
   trimStart,
 } from '@frameloom/engine'
 import type { Clip, MediaClip, Project, Track } from '@frameloom/schema'
-import { Copy, Eye, EyeOff, Magnet, Scissors, Trash2, Volume2, VolumeX, ZoomIn, ZoomOut } from 'lucide-react'
+import {
+  Columns2,
+  Copy,
+  Eye,
+  EyeOff,
+  Magnet,
+  Plus,
+  Scissors,
+  Trash2,
+  Volume2,
+  VolumeX,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -77,6 +93,7 @@ export function Timeline() {
   const strips = useUI((s) => s.strips)
   const peaks = useUI((s) => s.peaks)
   const scroller = useRef<HTMLDivElement>(null)
+  const headers = useRef<HTMLDivElement>(null)
   const [viewW, setViewW] = useState(800)
   const [snapLine, setSnapLine] = useState<number | null>(null)
   const fitted = useRef(false)
@@ -175,7 +192,7 @@ export function Timeline() {
     d.moved = true
     const dt = (dx / zoom) * 1e6
     const threshold = (8 / zoom) * 1e6
-    const pts = snap ? snapPoints(doc, new Set([d.id]), [ed.ui.getState().time]) : []
+    const pts = snap ? snapPoints(doc, new Set([d.id]), [ed.ui.getState().time, ...timelineBeats(doc)]) : []
     const snapIt = (t: number) => {
       if (!snap) return { time: t, snapped: false }
       return snapTime(t, pts, threshold)
@@ -301,14 +318,26 @@ export function Timeline() {
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <div className="flex w-[112px] shrink-0 flex-col border-r" style={{ width: HEADER_W }}>
-          <div style={{ height: RULER_H }} className="shrink-0 border-b" />
+        <div
+          ref={headers}
+          className="flex w-[112px] shrink-0 flex-col overflow-hidden border-r"
+          style={{ width: HEADER_W }}
+        >
+          <div style={{ height: RULER_H }} className="sticky top-0 z-10 shrink-0 border-b bg-card" />
           {doc.tracks.map((t) => (
             <TrackHeader key={t.id} track={t} />
           ))}
         </div>
 
-        <div ref={scroller} className="relative min-w-0 flex-1 overflow-auto" onWheel={onWheel} data-testid="timeline">
+        <div
+          ref={scroller}
+          className="relative min-w-0 flex-1 overflow-auto"
+          onWheel={onWheel}
+          onScroll={(e) => {
+            if (headers.current) headers.current.scrollTop = e.currentTarget.scrollTop
+          }}
+          data-testid="timeline"
+        >
           <div className="relative" style={{ width: contentW, minHeight: '100%' }}>
             {/* Ruler */}
             <div
@@ -350,6 +379,12 @@ export function Timeline() {
                   scrubTo(e.clientX)
                 }}
               >
+                {(track.kind === 'video' || track.kind === 'overlay') &&
+                  track.clips.map((clip) =>
+                    clip.type === 'media' && previousAdjacent(doc, track, clip) ? (
+                      <CutHandle key={`cut-${clip.id}`} clip={clip} left={x(clip.start)} />
+                    ) : null,
+                  )}
                 {track.clips.map((clip) => (
                   <ClipView
                     key={clip.id}
@@ -429,7 +464,7 @@ function TrackHeader({ track }: { track: Track }) {
   const audio = track.kind === 'audio'
   return (
     <div
-      className="group flex items-center gap-2 border-b border-border/60 pr-1 pl-3 text-xs text-muted-foreground"
+      className="group flex shrink-0 items-center gap-2 border-b border-border/60 pr-1 pl-3 text-xs text-muted-foreground"
       style={{ height: rowHeight(track) }}
     >
       <span className={cn('size-2 shrink-0 rounded-sm', trackColor[track.kind])} />
@@ -473,6 +508,34 @@ function TrackHeader({ track }: { track: Track }) {
   )
 }
 
+/** Button on a cut between two clips: shows/edits the transition. */
+function CutHandle({ clip, left }: { clip: MediaClip; left: number }) {
+  const ed = useEditor()
+  const has = !!clip.transition
+  return (
+    <button
+      type="button"
+      aria-label={has ? `Edit ${clip.transition!.kind} transition` : 'Add transition'}
+      data-testid="cut-handle"
+      title={has ? `Transition: ${clip.transition!.kind}` : 'Add transition'}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => {
+        ed.select([clip.id], false)
+        ed.ui.setState({ panel: 'transitions' })
+      }}
+      className={cn(
+        'absolute top-1/2 z-20 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-md border shadow-sm transition-colors',
+        has
+          ? 'border-primary bg-primary text-primary-foreground'
+          : 'border-border bg-card text-muted-foreground opacity-70 hover:opacity-100',
+      )}
+      style={{ left }}
+    >
+      {has ? <Columns2 className="size-3" /> : <Plus className="size-3" />}
+    </button>
+  )
+}
+
 function ClipView(props: {
   clip: Clip
   track: Track
@@ -495,17 +558,21 @@ function ClipView(props: {
       ? clip.text
       : clip.type === 'caption'
         ? clip.words.map((w) => w.text).join(' ')
-        : (asset?.name ?? 'Missing media')
+        : clip.type === 'sticker'
+          ? stickerLabel(clip.sticker)
+          : (asset?.name ?? 'Missing media')
   const base =
     clip.type === 'caption'
       ? 'bg-track-caption/15 border-track-caption/45 text-ai-text'
-      : clip.type === 'text'
-        ? 'bg-track-text/15 border-track-text/55 text-[#ddd6fe] [.light_&]:text-violet-800'
-        : isAudio
-          ? 'bg-track-music/10 border-track-music/45'
-          : track.kind === 'overlay'
-            ? 'bg-zinc-800 border-white/15'
-            : 'bg-zinc-800 border-white/15'
+      : clip.type === 'sticker'
+        ? 'bg-amber-400/15 border-amber-400/50 text-amber-100 [.light_&]:text-amber-900'
+        : clip.type === 'text'
+          ? 'bg-track-text/15 border-track-text/55 text-[#ddd6fe] [.light_&]:text-violet-800'
+          : isAudio
+            ? 'bg-track-music/10 border-track-music/45'
+            : track.kind === 'overlay'
+              ? 'bg-zinc-800 border-white/15'
+              : 'bg-zinc-800 border-white/15'
 
   // Background filmstrip offset for trimmed clips.
   const stripStyle: React.CSSProperties | undefined =
@@ -570,6 +637,19 @@ function ClipView(props: {
       >
         {name}
       </span>
+      {clip.type !== 'caption' && <KeyMarks clip={clip} zoom={props.zoom} />}
+      {isAudio && clip.type === 'media' && doc.beats[clip.assetId] && (
+        <BeatMarks beats={doc.beats[clip.assetId]!} clip={clip} zoom={props.zoom} />
+      )}
+      {isAudio && clip.type === 'media' && clip.volumeEnvelope.length > 0 && <EnvelopeLine clip={clip} width={width} />}
+      {clip.type === 'media' && (clip.filter || clip.effects.length > 0 || clip.background || clip.mask) && (
+        <span
+          className="absolute top-1 right-1.5 rounded bg-black/55 px-1 font-mono text-[10px] text-ai-text"
+          title="Has filter, effects or masking"
+        >
+          fx
+        </span>
+      )}
       {clip.type === 'media' && clip.speed !== 1 && (
         <span className="absolute right-2 bottom-1 rounded bg-black/55 px-1 font-mono text-[10px] text-white">
           {clip.speed}×
@@ -578,5 +658,56 @@ function ClipView(props: {
       {handle('trim-start')}
       {handle('trim-end')}
     </div>
+  )
+}
+
+/** Diamonds where the clip has keyframes. */
+function KeyMarks({ clip, zoom }: { clip: Exclude<Clip, { type: 'caption' }>; zoom: number }) {
+  const times = new Set<number>()
+  for (const list of Object.values(clip.keyframes)) for (const k of list ?? []) times.add(k.t)
+  if (!times.size) return null
+  return (
+    <>
+      {[...times].map((t) => (
+        <span
+          key={t}
+          data-testid="keyframe-mark"
+          className="pointer-events-none absolute bottom-1 size-2 -translate-x-1/2 rotate-45 rounded-[1px] border border-black/40 bg-primary"
+          style={{ left: Math.max(4, (t / 1e6) * zoom) }}
+        />
+      ))}
+    </>
+  )
+}
+
+function BeatMarks({ beats, clip, zoom }: { beats: number[]; clip: MediaClip; zoom: number }) {
+  const end = clip.inPoint + clip.duration * clip.speed
+  return (
+    <>
+      {beats
+        .filter((b) => b >= clip.inPoint && b < end)
+        .map((b) => (
+          <span
+            key={b}
+            data-testid="beat-mark"
+            className="pointer-events-none absolute top-0 h-1.5 w-px bg-white/80"
+            style={{ left: ((b - clip.inPoint) / clip.speed / 1e6) * zoom }}
+          />
+        ))}
+    </>
+  )
+}
+
+function EnvelopeLine({ clip, width }: { clip: MediaClip; width: number }) {
+  const pts = [
+    { t: 0, v: clip.volumeEnvelope[0]?.v ?? 1 },
+    ...clip.volumeEnvelope,
+    { t: clip.duration, v: clip.volumeEnvelope.at(-1)?.v ?? 1 },
+  ]
+  const d = pts.map((p) => `${(p.t / clip.duration) * width},${4 + (1 - Math.min(1, p.v)) * 28}`).join(' ')
+  return (
+    <svg className="pointer-events-none absolute inset-0 size-full" aria-hidden preserveAspectRatio="none">
+      <polyline points={d} fill="none" stroke="#fde047" strokeWidth={1.5} strokeDasharray="3 2" />
+    </svg>
   )
 }

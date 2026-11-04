@@ -1,6 +1,8 @@
 import type { CaptionClip, CaptionStyle, Clip, MediaClip, Project, Track } from '@frameloom/schema'
 import { CaptionStyle as CaptionStyleSchema, defaultTransform } from '@frameloom/schema'
-import { newId } from './commands'
+import { envelopeAt } from './audio-analysis'
+import { clipExtras, idPrefix, newId } from './commands'
+import { shiftKeyframes } from './looks'
 import { clipEnd, sortClips } from './timeline'
 
 /** A transcript word placed on the timeline (µs). */
@@ -135,6 +137,7 @@ export function buildCaptions(p: Project, style?: Partial<CaptionStyle>) {
       fadeIn: 0,
       fadeOut: 0,
       transform: defaultTransform(),
+      ...clipExtras(),
       words: ph.map((w) => ({
         text: w.text,
         start: w.start - start,
@@ -249,12 +252,23 @@ function cutClip(p: Project, track: Track, c: Clip, start: number, end: number):
   }
   if (ce > end) {
     const right = JSON.parse(JSON.stringify(c)) as Clip
-    right.id = pieces.length ? newId(c.type === 'media' ? 'clp' : c.type === 'text' ? 'txt' : 'cap') : c.id
+    right.id = pieces.length ? newId(idPrefix(c)) : c.id
     const offset = end - cs
     right.start = start
     right.duration = ce - end
     right.fadeIn = 0
-    if (right.type === 'media') right.inPoint = Math.round(right.inPoint + offset * right.speed)
+    if (right.type === 'media') {
+      right.inPoint = Math.round(right.inPoint + offset * right.speed)
+      if (pieces.length) right.transition = null
+      if (right.volumeEnvelope.length) {
+        const env = right.volumeEnvelope
+        right.volumeEnvelope = [
+          { t: 0, v: envelopeAt(env, offset) },
+          ...env.filter((pt) => pt.t > offset).map((pt) => ({ ...pt, t: pt.t - offset })),
+        ]
+      }
+    }
+    if (right.type !== 'caption') shiftKeyframes(right.keyframes, offset)
     if (right.type === 'caption')
       right.words = right.words
         .filter((w) => w.end > offset)

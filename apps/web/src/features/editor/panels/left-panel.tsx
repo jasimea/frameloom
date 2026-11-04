@@ -1,8 +1,12 @@
 import { useUI } from '../context'
 import { CaptionsPanel } from './captions-panel'
 import { ClipPanel } from './clip-panel'
+import { EffectsPanel } from './effects-panel'
+import { FiltersPanel } from './filters-panel'
 import { MediaPanel } from './media-panel'
+import { StickersPanel } from './stickers-panel'
 import { TextPanel } from './text-panel'
+import { TransitionsPanel } from './transitions-panel'
 
 export function LeftPanel() {
   const panel = useUI((s) => s.panel)
@@ -12,6 +16,10 @@ export function LeftPanel() {
       {panel === 'audio' && <MediaPanel kind="audio" />}
       {panel === 'text' && <TextPanel />}
       {panel === 'captions' && <CaptionsPanel />}
+      {panel === 'stickers' && <StickersPanel />}
+      {panel === 'effects' && <EffectsPanel />}
+      {panel === 'transitions' && <TransitionsPanel />}
+      {panel === 'filters' && <FiltersPanel />}
       {panel === 'clip' && <ClipPanel />}
     </aside>
   )

@@ -13,14 +13,13 @@ import {
   rangesForWords,
   renderFrame,
   setCaptionStyle,
-  sourceTimeAt,
   speechClips,
   timelineWords,
-  visualClipsAt,
 } from '@frameloom/engine'
 import {
   assetFromProbe,
   computePeaks,
+  decodeFrames,
   extractMono,
   FrameStore,
   filmstrip,
@@ -29,10 +28,11 @@ import {
   probeFile,
   type SourceRef,
 } from '@frameloom/engine/browser'
-import type { Asset, CaptionStyle, Project, Transcript } from '@frameloom/schema'
+import type { Asset, CaptionStyle, KeyframeProp, Project, Transcript } from '@frameloom/schema'
 import { del as idbDel, get as idbGet, set as idbSet } from 'idb-keyval'
 import { createStore } from 'zustand/vanilla'
 import { getTranscriber, type ModelKey, type TranscribeProgress } from '@/features/captions/transcriber'
+import { focusPoint, prepareBackgroundRemoval, visionProcessors } from '@/features/vision/vision'
 import { createAssetUpload } from '@/server/assets'
 import { saveProject } from '@/server/projects'
 
@@ -61,7 +61,7 @@ export interface EditorUI {
   zoom: number
   snap: boolean
   safeZones: boolean
-  panel: 'media' | 'audio' | 'text' | 'captions' | 'clip'
+  panel: 'media' | 'audio' | 'text' | 'captions' | 'stickers' | 'effects' | 'transitions' | 'filters' | 'clip'
   view: 'timeline' | 'transcript'
   captionJob: CaptionJob
   save: SaveState
@@ -121,7 +121,7 @@ export class EditorController {
     this.history = new History(doc)
     this.revision = serverRevision
     this.savedRevision = this.history.revision
-    this.frames = new FrameStore(this.resolve, 1280)
+    this.frames = new FrameStore(this.resolve, { maxSize: 1280, processors: visionProcessors })
     this.unsub = this.history.subscribe(() => this.onDocChange())
     for (const a of Object.values(doc.assets)) void this.prepareAsset(a)
   }
@@ -322,6 +322,41 @@ export class EditorController {
     void this.player?.renderExact()
   }
 
+  /**
+   * Change transform properties of a clip. Animated properties (with keyframes) get a keyframe at the
+   * playhead instead, so dragging an animated clip edits its motion rather than breaking it.
+   * `label` 'preview' updates without an undo step (live drag).
+   */
+  setTransform(id: string, patch: Partial<Record<KeyframeProp, number>>, label: string) {
+    const run = (d: Project) => {
+      const f = findClip(d, id)
+      if (!f) return
+      const rel = this.ui.getState().time - f.clip.start
+      const statics: Partial<Record<KeyframeProp, number>> = {}
+      for (const [k, v] of Object.entries(patch) as [KeyframeProp, number][]) {
+        if (f.clip.type !== 'caption' && f.clip.keyframes[k]?.length) cmd.setKeyframe(d, id, k, rel, v)
+        else statics[k] = v
+      }
+      if (Object.keys(statics).length) cmd.updateClip(d, id, { transform: statics })
+    }
+    if (label === 'preview') this.history.preview(run)
+    else this.history.apply(label, run)
+  }
+
+  /** Toggle a keyframe for a property at the playhead (adds one with the current value, or removes it). */
+  toggleKeyframe(id: string, prop: KeyframeProp) {
+    const f = findClip(this.doc, id)
+    if (!f || f.clip.type === 'caption') return
+    const rel = this.ui.getState().time - f.clip.start
+    if (rel < 0 || rel > f.clip.duration) return
+    const existing = cmd.keyAt(f.clip.keyframes[prop], rel, cmd.frameUs(this.doc.canvas.fps) / 2)
+    if (existing) this.history.apply('Remove keyframe', (d) => cmd.removeKeyframe(d, id, prop, existing.t))
+    else {
+      const v = cmd.keyedTransform(f.clip.transform, f.clip.keyframes, rel)[prop]
+      this.history.apply('Add keyframe', (d) => cmd.setKeyframe(d, id, prop, rel, v))
+    }
+  }
+
   undo() {
     const l = this.history.undo()
     void this.player?.renderExact()
@@ -470,6 +505,147 @@ export class EditorController {
     return removed
   }
 
+  // ── Creative (phase 4) ──────────────────────────────────────────
+  /** Set while an assistant tool runs, so its edits are labelled as AI changes. */
+  aiActive = false
+
+  /** Run an undoable step, then refresh the paused preview. */
+  edit<T>(label: string, fn: (d: Project) => T): T {
+    const r = this.history.apply(this.aiActive ? `AI: ${label}` : label, fn, this.aiActive ? 'ai' : 'user')
+    void this.player?.renderExact()
+    return r
+  }
+
+  addSticker(sticker: string, color?: string) {
+    const id = this.edit('Add sticker', (d) => cmd.addSticker(d, sticker, this.ui.getState().time, { color }))
+    this.select([id])
+    return id
+  }
+
+  /** Picture-in-picture: put a video/image above the main track at the playhead. */
+  addOverlay(assetId: string) {
+    const a = this.doc.assets[assetId]
+    if (!a || a.kind === 'audio') return
+    const id = this.edit(`Add ${a.name} as overlay`, (d) =>
+      cmd.insertAsset(d, assetId, { at: this.ui.getState().time, overlay: true }),
+    )
+    this.select([id])
+  }
+
+  /** The clip effects/filters/transitions apply to: the selection, else the main-track clip under the playhead. */
+  targetClip() {
+    const sel = this.selectedClip()
+    if (sel?.clip.type === 'media' && this.doc.assets[sel.clip.assetId]?.kind !== 'audio') return sel.clip
+    const t = this.ui.getState().time
+    const main = this.doc.tracks.find((tr) => tr.kind === 'video')
+    const c = main?.clips.find((x) => t >= x.start && t < clipEnd(x))
+    return c?.type === 'media' ? c : null
+  }
+
+  /** Detect beats in an audio asset (on device) and store them; audio without a clear beat stores none. */
+  async detectBeats(assetId: string) {
+    const mono = await extractMono(await this.resolve(assetId), 11025)
+    if (!mono) return { bpm: 0, count: 0, confidence: 0 }
+    const r = cmd.detectBeats(mono, 11025)
+    const clear = r.confidence >= cmd.MIN_BEAT_CONFIDENCE
+    this.edit('Detect beats', (d) => cmd.setBeats(d, assetId, clear ? r.beats.map((b) => b * 1e6) : []))
+    return { bpm: clear ? r.bpm : 0, count: clear ? r.beats.length : 0, confidence: r.confidence }
+  }
+
+  /** Make every cut on the main track land on a beat (detects beats in the music first if needed). */
+  async beatSync(every = 1) {
+    const audio = [
+      ...new Set(
+        this.doc.tracks
+          .filter((t) => t.kind === 'audio')
+          .flatMap((t) => t.clips)
+          .flatMap((c) => (c.type === 'media' ? [c.assetId] : [])),
+      ),
+    ]
+    if (!audio.length) return { error: 'Add a music track first.' as const }
+    // Voice-overs have transcripts; prefer the other audio tracks as the music.
+    const music = audio.filter((id) => !this.doc.transcripts[id])
+    const candidates = music.length ? music : audio
+    for (const id of candidates) if (!this.doc.beats[id]) await this.detectBeats(id)
+    const beats = cmd.timelineBeats(this.doc, candidates)
+    if (!beats.length) return { error: 'No clear beat was found in the music.' as const }
+    const changed = this.edit('Beat sync', (d) => cmd.snapCutsToBeats(d, beats, { every }))
+    return { changed, beats: beats.length }
+  }
+
+  /** Where someone is talking on the timeline (transcript if available, else audio levels). */
+  async voiceRanges(): Promise<{ start: number; end: number }[]> {
+    const words = this.words()
+    if (words.length) return words.map((w) => ({ start: w.start, end: w.end }))
+    const out: { start: number; end: number }[] = []
+    for (const t of this.doc.tracks) {
+      if (t.kind === 'audio') continue
+      for (const c of t.clips) {
+        if (c.type !== 'media' || c.muted || !this.doc.assets[c.assetId]?.hasAudio) continue
+        const rate = 8000
+        const mono = await extractMono(await this.resolve(c.assetId), rate)
+        if (!mono) continue
+        const silences = detectSilences(mono, rate, { minSilenceSec: 0.35, keepSec: 0 }).map((r) => ({
+          start: r.start * 1e6,
+          end: r.end * 1e6,
+        }))
+        const asset = this.doc.assets[c.assetId]!
+        for (const r of cmd.activeRanges(silences, asset.duration, 150_000)) {
+          const s = Math.max(r.start, c.inPoint)
+          const e = Math.min(r.end, c.inPoint + c.duration * c.speed)
+          if (e <= s) continue
+          out.push({ start: c.start + (s - c.inPoint) / c.speed, end: c.start + (e - c.inPoint) / c.speed })
+        }
+      }
+    }
+    return out
+  }
+
+  /** Lower music under speech. */
+  async duckMusic(level = 0.25) {
+    if (!this.doc.tracks.some((t) => t.kind === 'audio' && t.clips.length))
+      return { error: 'Add a music track first.' as const }
+    const voice = await this.voiceRanges()
+    if (!voice.length) return { error: 'No speech was found to duck under.' as const }
+    const n = this.edit('Duck music under voice', (d) => cmd.duckMusic(d, voice, level))
+    return { clips: n, ranges: voice.length }
+  }
+
+  /** Follow the main subject (face) with a cover-fit pan so wide video works in a vertical frame. */
+  async smartReframe(clipId: string, onProgress?: (p: number) => void) {
+    const f = findClip(this.doc, clipId)
+    if (f?.clip.type !== 'media') return { error: 'Select a video clip.' as const }
+    const clip = f.clip
+    const asset = this.doc.assets[clip.assetId]
+    if (!asset || asset.kind === 'audio') return { error: 'Select a video or image clip.' as const }
+    const n = asset.kind === 'image' ? 1 : Math.max(2, Math.min(60, Math.ceil(clip.duration / 500_000)))
+    const samples: cmd.FocusSample[] = []
+    let found = 0
+    for (let i = 0; i < n; i++) {
+      const rel = n === 1 ? 0 : Math.round((clip.duration * i) / (n - 1))
+      const src = cmd.sourceTimeAt(clip, clip.start + Math.min(rel, clip.duration - 1))
+      const frame = await this.frames.get(asset, src)
+      onProgress?.((i + 1) / n)
+      if (!frame) continue
+      const pt = await focusPoint(frame.image, frame.width, frame.height, n === 1 ? 0.5 : i / (n - 1))
+      if (pt) found++
+      const prev = samples[samples.length - 1]
+      samples.push({ t: rel, ...(pt ?? (prev ? { cx: prev.cx, cy: prev.cy } : { cx: 0.5, cy: 0.5 })) })
+    }
+    const keys = cmd.reframeKeyframes(samples, { width: asset.width, height: asset.height }, this.doc.canvas)
+    this.edit('Smart reframe', (d) => cmd.applyReframe(d, clipId, keys))
+    void this.player?.renderExact()
+    return { faces: found, samples: n, keys: keys.x.length + keys.y.length }
+  }
+
+  /** Remove the background of a clip (person segmentation on device) or key out a colour. */
+  async setBackground(clipId: string, bg: Parameters<typeof cmd.setBackground>[2]) {
+    if (bg?.mode === 'remove') await prepareBackgroundRemoval()
+    this.edit(bg ? (bg.mode === 'remove' ? 'Remove background' : 'Chroma key') : 'Restore background', (d) =>
+      cmd.setBackground(d, clipId, bg),
+    )
+  }
+
   // ── Playback ────────────────────────────────────────────────────
   attachCanvas(canvas: HTMLCanvasElement) {
     this.player?.dispose()
@@ -557,12 +733,7 @@ export class EditorController {
       const h = Math.round((w * doc.canvas.height) / doc.canvas.width)
       const canvas = new OffscreenCanvas(w, h)
       const ctx = canvas.getContext('2d')!
-      const frames = new Map<string, Awaited<ReturnType<FrameStore['get']>>>()
-      for (const { clip } of visualClipsAt(doc, t)) {
-        if (clip.type === 'media')
-          frames.set(clip.id, await this.frames.get(doc.assets[clip.assetId], sourceTimeAt(clip, t)))
-      }
-      renderFrame(ctx, doc, t, (c) => frames.get(c.id) ?? null, { width: w, height: h })
+      renderFrame(ctx, doc, t, await decodeFrames(doc, t, this.frames), { width: w, height: h })
       return await toDataUrl(await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.6 }))
     } catch {
       return null

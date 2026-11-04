@@ -1,4 +1,4 @@
-import type { Asset, MediaClip } from '@frameloom/schema'
+import type { Asset, Background, MediaClip } from '@frameloom/schema'
 import type { CanvasSink as CanvasSinkT, Input, WrappedCanvas } from 'mediabunny'
 import { CanvasSink } from 'mediabunny'
 import type { FrameImage } from '../render'
@@ -6,21 +6,85 @@ import { openInput, type SourceResolver } from './media'
 
 const AHEAD = 3
 const EPS = 1e-4
+const STILL_CACHE = 24
 
 /**
- * Sequential video frame reader for one asset. Keeps a small queue of upcoming frames
- * so playback can read synchronously while decoding continues in the background.
+ * Per-frame pixel processing (background removal, chroma key). Draws `src` processed into
+ * `target` (already sized w×h). May be async (e.g. a segmentation model).
+ */
+export type FrameProcessor = (
+  src: CanvasImageSource,
+  w: number,
+  h: number,
+  target: OffscreenCanvas,
+  timestampMs: number,
+) => Promise<void> | void
+
+/** Factory for processors by clip background setting. Return null for "no processing". */
+export type ProcessorFactory = (bg: Background) => FrameProcessor | null
+
+export const backgroundKey = (bg: Background | null | undefined) =>
+  !bg ? '' : bg.mode === 'chroma' ? `chroma:${bg.color}:${bg.similarity.toFixed(2)}` : 'remove'
+
+/** Hex colour → [r, g, b]. */
+function rgb(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+/** Green/blue-screen keying in YCbCr space with a soft edge and simple spill suppression. */
+export function chromaKeyProcessor(bg: Background): FrameProcessor {
+  const [kr, kg, kb] = rgb(bg.color)
+  const kcb = -0.168736 * kr - 0.331264 * kg + 0.5 * kb
+  const kcr = 0.5 * kr - 0.418688 * kg - 0.081312 * kb
+  const inner = 10 + bg.similarity * 110
+  const outer = inner + 28
+  const greenKey = kg >= kr && kg >= kb
+  return (src, w, h, target) => {
+    const c = target.getContext('2d', { willReadFrequently: true })!
+    c.clearRect(0, 0, w, h)
+    c.drawImage(src, 0, 0, w, h)
+    const img = c.getImageData(0, 0, w, h)
+    const d = img.data
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i]!
+      const g = d[i + 1]!
+      const b = d[i + 2]!
+      const cb = -0.168736 * r - 0.331264 * g + 0.5 * b
+      const cr = 0.5 * r - 0.418688 * g - 0.081312 * b
+      const dist = Math.hypot(cb - kcb, cr - kcr)
+      if (dist < inner) d[i + 3] = 0
+      else if (dist < outer) {
+        d[i + 3] = Math.round((255 * (dist - inner)) / (outer - inner))
+        // De-spill the fringe.
+        if (greenKey && g > Math.max(r, b)) d[i + 1] = Math.max(r, b)
+      }
+    }
+    c.putImageData(img, 0, 0)
+  }
+}
+
+interface Entry {
+  timestamp: number
+  image: CanvasImageSource
+}
+
+/**
+ * Sequential video frame reader for one asset (and one processing mode). Keeps a small queue of
+ * upcoming frames so playback can read synchronously while decoding continues in the background.
  */
 class VideoReader {
   private sink: CanvasSinkT | null = null
   private input: Input | null = null
   private ready: Promise<void>
   private iter: AsyncGenerator<WrappedCanvas, void, unknown> | null = null
-  private queue: WrappedCanvas[] = []
-  private current: WrappedCanvas | null = null
+  private queue: Entry[] = []
+  private current: Entry | null = null
   private pumping = false
   private generation = 0
   private ended = false
+  private ring: OffscreenCanvas[] = []
+  private ringAt = 0
   firstTimestamp = 0
   width = 0
   height = 0
@@ -29,6 +93,7 @@ class VideoReader {
     resolve: SourceResolver,
     readonly asset: Asset,
     private maxSize: number,
+    private process: FrameProcessor | null,
   ) {
     this.ready = this.init(resolve)
   }
@@ -45,8 +110,18 @@ class VideoReader {
     this.sink = new CanvasSink(track, { width: this.width, height: this.height, fit: 'fill', poolSize: AHEAD + 3 })
   }
 
-  private frameOf(w: WrappedCanvas): FrameImage {
-    return { image: w.canvas as CanvasImageSource, width: this.width, height: this.height }
+  /** Wrap a decoded canvas, running the processor into our own ring of canvases when set. */
+  private async entry(w: WrappedCanvas): Promise<Entry> {
+    if (!this.process) return { timestamp: w.timestamp, image: w.canvas as CanvasImageSource }
+    if (this.ring.length < AHEAD + 4) this.ring.push(new OffscreenCanvas(this.width, this.height))
+    const target = this.ring[this.ringAt % this.ring.length]!
+    this.ringAt++
+    await this.process(w.canvas as CanvasImageSource, this.width, this.height, target, w.timestamp * 1000)
+    return { timestamp: w.timestamp, image: target }
+  }
+
+  private frameOf(e: Entry): FrameImage {
+    return { image: e.image, width: this.width, height: this.height }
   }
 
   /** Synchronous: best frame for `sec` that is already decoded. Starts background work as needed. */
@@ -74,7 +149,9 @@ class VideoReader {
         this.ended = true
         break
       }
-      this.queue.push(next.value)
+      const e = await this.entry(next.value)
+      if (gen !== this.generation) continue
+      this.queue.push(e)
     }
     return this.current ? this.frameOf(this.current) : null
   }
@@ -97,8 +174,11 @@ class VideoReader {
     this.iter = this.sink!.canvases(t)
     const first = await this.iter.next()
     if (gen !== this.generation) return
-    this.current = first.done ? await this.sink!.getCanvas(t) : first.value
+    const w = first.done ? await this.sink!.getCanvas(t) : first.value
     if (first.done) this.ended = true
+    const e = w ? await this.entry(w) : null
+    if (gen !== this.generation) return
+    this.current = e
   }
 
   private async pump() {
@@ -113,7 +193,9 @@ class VideoReader {
           this.ended = true
           break
         }
-        this.queue.push(next.value)
+        const e = await this.entry(next.value)
+        if (gen !== this.generation) continue
+        this.queue.push(e)
       }
     } catch {
       // Decoder errors surface as missing frames; preview keeps the last good one.
@@ -129,75 +211,149 @@ class VideoReader {
   }
 }
 
-/** Decoded frames for every asset in a project: video readers plus cached images. */
+export interface FrameStoreOptions {
+  /** Longest edge for decoded frames (lower = faster preview). */
+  maxSize?: number
+  /** Processors for `background: remove` (chroma key is built in). */
+  processors?: ProcessorFactory
+}
+
+/** Decoded frames for every asset in a project: video readers, held stills and cached images. */
 export class FrameStore {
   private videos = new Map<string, VideoReader>()
   private images = new Map<string, FrameImage | Promise<FrameImage | null>>()
+  private stills = new Map<string, FrameImage | Promise<FrameImage | null>>()
+  private maxSize: number
+  private processors?: ProcessorFactory
+  /** Called when an async still/image becomes available (so preview can redraw). */
+  onReady?: () => void
 
   constructor(
     private resolve: SourceResolver,
-    /** Longest edge for decoded frames (lower = faster preview). */
-    private maxSize = 1280,
-  ) {}
+    opts: FrameStoreOptions | number = {},
+  ) {
+    const o = typeof opts === 'number' ? { maxSize: opts } : opts
+    this.maxSize = o.maxSize ?? 1280
+    this.processors = o.processors
+  }
 
-  private reader(asset: Asset) {
-    let r = this.videos.get(asset.id)
+  private processor(bg: Background | null | undefined): FrameProcessor | null {
+    if (!bg) return null
+    if (bg.mode === 'chroma') return chromaKeyProcessor(bg)
+    return this.processors?.(bg) ?? null
+  }
+
+  private key(asset: Asset, clip?: MediaClip | null) {
+    const k = backgroundKey(clip?.background)
+    return k ? `${asset.id}|${k}` : asset.id
+  }
+
+  private reader(asset: Asset, clip?: MediaClip | null, suffix = '') {
+    const key = this.key(asset, clip) + suffix
+    let r = this.videos.get(key)
     if (!r) {
-      r = new VideoReader(this.resolve, asset, this.maxSize)
-      this.videos.set(asset.id, r)
+      r = new VideoReader(this.resolve, asset, this.maxSize, this.processor(clip?.background))
+      this.videos.set(key, r)
     }
     return r
   }
 
-  private image(asset: Asset): FrameImage | Promise<FrameImage | null> | undefined {
-    const hit = this.images.get(asset.id)
+  private image(asset: Asset, clip?: MediaClip | null): FrameImage | Promise<FrameImage | null> | undefined {
+    const key = this.key(asset, clip)
+    const hit = this.images.get(key)
     if (hit) return hit
+    const process = this.processor(clip?.background)
     const p = (async () => {
       try {
         const src = await this.resolve(asset.id)
         const blob = typeof src === 'string' ? await (await fetch(src)).blob() : src
         const bmp = await createImageBitmap(blob)
-        const img: FrameImage = { image: bmp, width: bmp.width, height: bmp.height }
-        this.images.set(asset.id, img)
+        let img: FrameImage = { image: bmp, width: bmp.width, height: bmp.height }
+        if (process) {
+          const target = new OffscreenCanvas(bmp.width, bmp.height)
+          await process(bmp, bmp.width, bmp.height, target, 0)
+          img = { image: target, width: bmp.width, height: bmp.height }
+        }
+        this.images.set(key, img)
+        this.onReady?.()
         return img
       } catch {
-        this.images.delete(asset.id)
+        this.images.delete(key)
         return null
       }
     })()
-    this.images.set(asset.id, p)
+    this.images.set(key, p)
+    return p
+  }
+
+  /** A still frame copied out of the decoder (so it survives the reader moving on). */
+  private still(asset: Asset, clip: MediaClip | null | undefined, sourceUs: number) {
+    const key = `${this.key(asset, clip)}@${Math.round(sourceUs / 1000)}`
+    const hit = this.stills.get(key)
+    if (hit) return hit
+    const p = (async () => {
+      try {
+        const f = await this.reader(asset, clip, '#still').get(sourceUs / 1e6)
+        if (!f) throw new Error('no frame')
+        const copy = new OffscreenCanvas(f.width, f.height)
+        copy.getContext('2d')!.drawImage(f.image, 0, 0)
+        const img: FrameImage = { image: copy, width: f.width, height: f.height }
+        this.stills.set(key, img)
+        if (this.stills.size > STILL_CACHE) this.stills.delete(this.stills.keys().next().value!)
+        this.onReady?.()
+        return img
+      } catch {
+        this.stills.delete(key)
+        return null
+      }
+    })()
+    this.stills.set(key, p)
     return p
   }
 
   /** Synchronous lookup for live preview. */
-  peek = (asset: Asset | undefined, clip: MediaClip, sourceUs: number): FrameImage | null => {
+  peek = (asset: Asset | undefined, clip: MediaClip, sourceUs: number, hold = false): FrameImage | null => {
     if (!asset) return null
     if (asset.kind === 'image') {
-      const v = this.image(asset)
+      const v = this.image(asset, clip)
       return v && !(v instanceof Promise) ? v : null
     }
     if (!asset.hasVideo) return null
-    void clip
-    return this.reader(asset).peek(sourceUs / 1e6)
+    if (hold) {
+      const v = this.still(asset, clip, sourceUs)
+      return v instanceof Promise ? null : v
+    }
+    return this.reader(asset, clip).peek(sourceUs / 1e6)
   }
 
   /** Exact frame (awaits decoding). */
-  async get(asset: Asset | undefined, sourceUs: number): Promise<FrameImage | null> {
+  async get(
+    asset: Asset | undefined,
+    sourceUs: number,
+    clip?: MediaClip | null,
+    hold = false,
+  ): Promise<FrameImage | null> {
     if (!asset) return null
-    if (asset.kind === 'image') return (await this.image(asset)) ?? null
+    if (asset.kind === 'image') return (await this.image(asset, clip)) ?? null
     if (!asset.hasVideo) return null
-    return this.reader(asset).get(sourceUs / 1e6)
+    if (hold) return (await this.still(asset, clip, sourceUs)) ?? null
+    return this.reader(asset, clip).get(sourceUs / 1e6)
   }
 
   forget(assetId: string) {
-    this.videos.get(assetId)?.dispose()
-    this.videos.delete(assetId)
-    this.images.delete(assetId)
+    for (const [k, r] of this.videos) {
+      if (k === assetId || k.startsWith(`${assetId}|`) || k.startsWith(`${assetId}#`)) {
+        r.dispose()
+        this.videos.delete(k)
+      }
+    }
+    for (const m of [this.images, this.stills]) for (const k of [...m.keys()]) if (k.startsWith(assetId)) m.delete(k)
   }
 
   dispose() {
     for (const r of this.videos.values()) r.dispose()
     this.videos.clear()
     this.images.clear()
+    this.stills.clear()
   }
 }

@@ -2,13 +2,14 @@ import {
   captionCenterY,
   captionLayout,
   clipAtPoint,
-  containSize,
   findClip,
   formatTime,
+  keyedTransform,
+  mediaSize,
   projectDuration,
   setAspect,
+  stickerBox,
   textBox,
-  updateClip,
 } from '@frameloom/engine'
 import { ASPECTS, type AspectKey, aspectOf } from '@frameloom/schema'
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
@@ -85,14 +86,19 @@ export function Preview() {
       const b = textBox(measureCtx, doc, c)
       w = b.width + c.style.fontSize * 0.5
       h = b.height
+    } else if (c.type === 'sticker') {
+      const b = stickerBox(measureCtx, doc, c)
+      w = b.w
+      h = b.h
     } else {
       const a = doc.assets[c.assetId]
       if (!a || a.kind === 'audio') return null
-      const f = containSize(a.width, a.height, W, H)
+      const f = mediaSize(c, a.width, a.height, W, H)
       w = f.w
       h = f.h
     }
-    return { w, h, x: c.transform.x, y: c.transform.y, s: c.transform.scale, r: c.transform.rotation }
+    const tf = keyedTransform(c.transform, c.keyframes, time - c.start)
+    return { w, h, x: tf.x, y: tf.y, s: tf.scale, r: tf.rotation }
   }, [sel, doc, time, W, H])
 
   // Click to select, drag to move.
@@ -113,14 +119,12 @@ export function Preview() {
       return
     }
     ed.select([hit.clip.id])
-    drag.current = {
-      id: hit.clip.id,
-      px: p.x,
-      py: p.y,
-      x0: hit.clip.transform.x,
-      y0: hit.clip.transform.y,
-      moved: false,
-    }
+    const now = ed.ui.getState().time
+    const tf =
+      hit.clip.type === 'caption'
+        ? hit.clip.transform
+        : keyedTransform(hit.clip.transform, hit.clip.keyframes, now - hit.clip.start)
+    drag.current = { id: hit.clip.id, px: p.x, py: p.y, x0: tf.x, y0: tf.y, moved: false }
     ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
   }
   function onPointerMove(e: React.PointerEvent) {
@@ -131,16 +135,14 @@ export function Preview() {
     const y = Math.round(d.y0 + p.y - d.py)
     if (!d.moved && Math.hypot(p.x - d.px, p.y - d.py) < 4 / fit.scale) return
     d.moved = true
-    ed.history.preview((doc) => updateClip(doc, d.id, { transform: { x, y } }))
+    ed.setTransform(d.id, { x, y }, 'preview')
   }
   function onPointerUp(e: React.PointerEvent) {
     const d = drag.current
     drag.current = null
     if (!d?.moved) return
     const p = toProject(e)
-    ed.history.apply('Move on canvas', (doc) =>
-      updateClip(doc, d.id, { transform: { x: Math.round(d.x0 + p.x - d.px), y: Math.round(d.y0 + p.y - d.py) } }),
-    )
+    ed.setTransform(d.id, { x: Math.round(d.x0 + p.x - d.px), y: Math.round(d.y0 + p.y - d.py) }, 'Move on canvas')
   }
 
   const aspect = aspectOf(doc.canvas)

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   ArrowUp,
   Check,
+  CircleSlash,
   Layers,
   Loader2,
   PanelRightClose,
@@ -41,7 +42,7 @@ type ToolPart = {
 function friendlyError(message: string) {
   const status = Number(/status:?\s*(\d{3})/i.exec(message)?.[1])
   if (status === 503)
-    return 'The AI assistant is not configured yet. An admin needs to add an OpenRouter API key (OPENROUTER_API_KEY).'
+    return 'The AI assistant is not configured yet. An admin needs to add an AI provider (AI_BASE_URL or OPENROUTER_API_KEY).'
   if (status === 402)
     return 'Your workspace reached its monthly AI spending limit. An admin can raise it in Settings → AI and models.'
   if (status === 401) return 'Your session expired. Sign in again to use the assistant.'
@@ -69,15 +70,30 @@ function isMock() {
   }
 }
 
-function ChangesCard({ parts, onUndoAll, canUndo }: { parts: ToolPart[]; onUndoAll: () => void; canUndo: boolean }) {
+function ChangesCard({
+  parts,
+  onUndoAll,
+  canUndo,
+  active,
+}: {
+  parts: ToolPart[]
+  onUndoAll: () => void
+  canUndo: boolean
+  /** A response is streaming; unfinished calls are still running (otherwise they were interrupted). */
+  active: boolean
+}) {
   const done = parts.filter((p) => p.output && p.name !== 'get_timeline' && p.name !== 'seek')
-  const running = parts.filter((p) => !p.output)
-  if (!done.length && !running.length) return null
+  const pending = parts.filter((p) => !p.output && p.name !== 'get_timeline' && p.name !== 'seek')
+  const running = active ? pending : []
+  const stopped = active ? [] : pending
+  if (!done.length && !pending.length) return null
   return (
     <div className="overflow-hidden rounded-lg border" data-testid="ai-changes">
       <div className="flex h-10 items-center justify-between border-b bg-muted px-3 pr-2">
         <span className="text-sm font-medium">
-          {running.length ? 'Working on it…' : `${done.length} change${done.length === 1 ? '' : 's'} applied`}
+          {running.length
+            ? 'Working on it…'
+            : `${done.length} change${done.length === 1 ? '' : 's'} applied${stopped.length ? ` · ${stopped.length} stopped` : ''}`}
         </span>
         {!running.length && done.some((p) => p.output?.ok) && (
           <Button variant="ghost" size="xs" onClick={onUndoAll} disabled={!canUndo} data-testid="ai-undo-all">
@@ -85,16 +101,27 @@ function ChangesCard({ parts, onUndoAll, canUndo }: { parts: ToolPart[]; onUndoA
           </Button>
         )}
       </div>
-      {[...done, ...running].map((p, i) => (
-        <div key={p.id} className={cn('flex min-h-10 items-center gap-3 px-3 py-2 text-sm', i > 0 && 'border-t')}>
-          {!p.output ? (
+      {[...done, ...pending].map((p, i) => (
+        <div
+          key={p.id}
+          className={cn(
+            'flex min-h-10 items-center gap-3 px-3 py-2 text-sm',
+            i > 0 && 'border-t',
+            !p.output && !active && 'text-muted-foreground',
+          )}
+        >
+          {!p.output && !active ? (
+            <CircleSlash className="size-4 shrink-0" aria-label="Stopped" />
+          ) : !p.output ? (
             <Loader2 className="size-4 shrink-0 animate-spin text-ai" />
           ) : p.output.ok === false ? (
             <X className="size-4 shrink-0 text-destructive" />
           ) : (
             <Check className="size-4 shrink-0 text-success" />
           )}
-          <span className="min-w-0 flex-1">{p.output?.summary ?? p.name.replaceAll('_', ' ')}</span>
+          <span className="min-w-0 flex-1">
+            {p.output?.summary ?? `${p.name.replaceAll('_', ' ')}${active ? '' : ' (stopped before it finished)'}`}
+          </span>
         </div>
       ))}
     </div>
@@ -290,6 +317,7 @@ export function AssistantPanel() {
                   parts={toolParts}
                   canUndo={startLen !== null && latestRun && ed.history.entries().length > startLen}
                   onUndoAll={() => startLen !== null && undoSince(startLen)}
+                  active={isLoading && latestRun}
                 />
               )}
               {text && <p className="text-sm leading-relaxed">{text}</p>}

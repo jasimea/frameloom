@@ -1,7 +1,7 @@
 import { findClip, formatTime, setCaptionText, setSpeed, updateClip } from '@frameloom/engine'
 import { type Clip, US } from '@frameloom/schema'
 import { AlignCenter, AlignLeft, AlignRight, Copy, RotateCcw, Scissors, Trash2, X } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
@@ -9,70 +9,18 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import { useDoc, useEditor, useUI } from '../context'
+import {
+  AnimationFields,
+  BlendField,
+  EnvelopeNote,
+  FramingFields,
+  MaskFields,
+  StickerFields,
+  TransformFields,
+} from './clip-creative'
+import { Section, Slider } from './ui'
 
 type Patch = Parameters<typeof updateClip>[2]
-
-/** Range input that previews while dragging and records one undo step on release. */
-function Slider(props: {
-  label: string
-  value: number
-  min: number
-  max: number
-  step?: number
-  format?: (v: number) => string
-  onPreview: (v: number) => void
-  onCommit: (v: number) => void
-}) {
-  const id = useId()
-  const [v, setV] = useState(props.value)
-  const dragging = useRef(false)
-  useEffect(() => {
-    if (!dragging.current) setV(props.value)
-  }, [props.value])
-  const commit = () => {
-    if (!dragging.current) return
-    dragging.current = false
-    props.onCommit(v)
-  }
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between text-sm">
-        <label htmlFor={id}>{props.label}</label>
-        <span className="font-mono text-xs text-muted-foreground tabular">{props.format ? props.format(v) : v}</span>
-      </div>
-      <input
-        id={id}
-        type="range"
-        min={props.min}
-        max={props.max}
-        step={props.step ?? 1}
-        value={v}
-        className="w-full accent-primary"
-        onPointerDown={() => {
-          dragging.current = true
-        }}
-        onChange={(e) => {
-          const n = Number(e.target.value)
-          dragging.current = true
-          setV(n)
-          props.onPreview(n)
-        }}
-        onPointerUp={commit}
-        onKeyUp={commit}
-        onBlur={commit}
-      />
-    </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-3">
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-      {children}
-    </section>
-  )
-}
 
 export function ClipPanel() {
   const ed = useEditor()
@@ -100,7 +48,13 @@ export function ClipPanel() {
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-sm font-medium">
-            {clip.type === 'text' ? 'Text' : clip.type === 'caption' ? 'Caption' : asset?.name}
+            {clip.type === 'text'
+              ? 'Text'
+              : clip.type === 'caption'
+                ? 'Caption'
+                : clip.type === 'sticker'
+                  ? 'Sticker'
+                  : asset?.name}
           </span>
           <span className="text-xs text-muted-foreground">
             {formatTime(clip.start, true)} – {formatTime(clip.start + clip.duration, true)}
@@ -128,62 +82,72 @@ export function ClipPanel() {
 
       {clip.type === 'text' && <TextFields clip={clip} preview={preview} commit={commit} />}
       {clip.type === 'caption' && <CaptionFields clip={clip} />}
+      {clip.type === 'sticker' && <StickerFields clip={clip} />}
 
       <Separator />
-      <Section title="Transform">
-        <Slider
-          label="Position X"
-          min={-W}
-          max={W}
-          value={Math.round(clip.transform.x)}
-          onPreview={(x) => preview({ transform: { x } })}
-          onCommit={(x) => commit('Move', { transform: { x } })}
-        />
-        <Slider
-          label="Position Y"
-          min={-H}
-          max={H}
-          value={Math.round(clip.transform.y)}
-          onPreview={(y) => preview({ transform: { y } })}
-          onCommit={(y) => commit('Move', { transform: { y } })}
-        />
-        <Slider
-          label="Scale"
-          min={10}
-          max={400}
-          value={Math.round(clip.transform.scale * 100)}
-          format={(v) => `${v}%`}
-          onPreview={(v) => preview({ transform: { scale: v / 100 } })}
-          onCommit={(v) => commit('Scale', { transform: { scale: v / 100 } })}
-        />
-        <Slider
-          label="Rotation"
-          min={-180}
-          max={180}
-          value={Math.round(clip.transform.rotation)}
-          format={(v) => `${v}°`}
-          onPreview={(rotation) => preview({ transform: { rotation } })}
-          onCommit={(rotation) => commit('Rotate', { transform: { rotation } })}
-        />
-        <Slider
-          label="Opacity"
-          min={0}
-          max={100}
-          value={Math.round(clip.transform.opacity * 100)}
-          format={(v) => `${v}%`}
-          onPreview={(v) => preview({ transform: { opacity: v / 100 } })}
-          onCommit={(v) => commit('Opacity', { transform: { opacity: v / 100 } })}
-        />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="self-start"
-          onClick={() => commit('Reset transform', { transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 } })}
-        >
-          <RotateCcw />
-          Reset
-        </Button>
-      </Section>
+      {clip.type !== 'caption' && <TransformFields clip={clip} />}
+      {clip.type !== 'caption' && asset?.kind !== 'audio' && (
+        <>
+          <Separator />
+          <AnimationFields clip={clip} />
+        </>
+      )}
+      {clip.type === 'caption' && (
+        <Section title="Transform">
+          <Slider
+            label="Position X"
+            min={-W}
+            max={W}
+            value={Math.round(clip.transform.x)}
+            onPreview={(x) => preview({ transform: { x } })}
+            onCommit={(x) => commit('Move', { transform: { x } })}
+          />
+          <Slider
+            label="Position Y"
+            min={-H}
+            max={H}
+            value={Math.round(clip.transform.y)}
+            onPreview={(y) => preview({ transform: { y } })}
+            onCommit={(y) => commit('Move', { transform: { y } })}
+          />
+          <Slider
+            label="Scale"
+            min={10}
+            max={400}
+            value={Math.round(clip.transform.scale * 100)}
+            format={(v) => `${v}%`}
+            onPreview={(v) => preview({ transform: { scale: v / 100 } })}
+            onCommit={(v) => commit('Scale', { transform: { scale: v / 100 } })}
+          />
+          <Slider
+            label="Rotation"
+            min={-180}
+            max={180}
+            value={Math.round(clip.transform.rotation)}
+            format={(v) => `${v}°`}
+            onPreview={(rotation) => preview({ transform: { rotation } })}
+            onCommit={(rotation) => commit('Rotate', { transform: { rotation } })}
+          />
+          <Slider
+            label="Opacity"
+            min={0}
+            max={100}
+            value={Math.round(clip.transform.opacity * 100)}
+            format={(v) => `${v}%`}
+            onPreview={(v) => preview({ transform: { opacity: v / 100 } })}
+            onCommit={(v) => commit('Opacity', { transform: { opacity: v / 100 } })}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="self-start"
+            onClick={() => commit('Reset transform', { transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 } })}
+          >
+            <RotateCcw />
+            Reset
+          </Button>
+        </Section>
+      )}
 
       {clip.type === 'media' && (
         <>
@@ -226,6 +190,7 @@ export function ClipPanel() {
                   onPreview={(v) => preview({ volume: v / 100 })}
                   onCommit={(v) => commit('Volume', { volume: v / 100 })}
                 />
+                <EnvelopeNote clip={clip} />
                 <div className="flex items-center justify-between text-sm">
                   <Label htmlFor="mute">Mute clip</Label>
                   <Switch
@@ -254,11 +219,27 @@ export function ClipPanel() {
                   />
                 ))}
               </Section>
+              <Separator />
+              <FramingFields clip={clip} />
+              <Separator />
+              <MaskFields clip={clip} />
+              <Separator />
+              <Section title="Compositing">
+                <BlendField clip={clip} />
+              </Section>
             </>
           )}
         </>
       )}
 
+      {(clip.type === 'text' || clip.type === 'sticker') && (
+        <>
+          <Separator />
+          <Section title="Compositing">
+            <BlendField clip={clip} />
+          </Section>
+        </>
+      )}
       <Separator />
       <FadeFields clip={clip} preview={preview} commit={commit} />
     </div>

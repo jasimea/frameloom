@@ -9,8 +9,17 @@ import type {
   Track,
   TrackKind,
 } from '@frameloom/schema'
-import { ASPECTS, defaultAdjust, defaultTransform, TextStyle as TextStyleSchema, US } from '@frameloom/schema'
+import {
+  ASPECTS,
+  defaultAdjust,
+  defaultAnimation,
+  defaultTransform,
+  TextStyle as TextStyleSchema,
+  US,
+} from '@frameloom/schema'
 import { current, isDraft } from 'immer'
+import { envelopeAt } from './audio-analysis'
+import { shiftKeyframes, splitKeyframes } from './looks'
 import { clipEnd, findClip, findTrack, frameUs, isFree, sortClips, trackEnd } from './timeline'
 
 /**
@@ -27,6 +36,23 @@ function clone<T>(v: T): T {
 }
 
 let counter = 0
+/** Fields every clip carries (animation, keyframes, blend). */
+export const clipExtras = () => ({ animation: defaultAnimation(), keyframes: {}, blend: 'normal' as const })
+/** Extra fields of media clips (looks, compositing, audio envelope). */
+export const mediaExtras = () => ({
+  ...clipExtras(),
+  filter: null,
+  effects: [],
+  transition: null,
+  mask: null,
+  background: null,
+  fill: false,
+  volumeEnvelope: [],
+})
+
+export const idPrefix = (c: Pick<Clip, 'type'>) =>
+  c.type === 'text' ? 'txt' : c.type === 'caption' ? 'cap' : c.type === 'sticker' ? 'stk' : 'clp'
+
 export function newId(prefix: string) {
   counter = (counter + 1) % 1e6
   const rnd = Math.random().toString(36).slice(2, 8)
@@ -50,7 +76,7 @@ function addTrack(p: Project, kind: TrackKind, name: string): Track {
 }
 
 /** First track of the given kinds with room at [start, start+duration), else a new one. */
-function trackWithRoom(p: Project, kinds: TrackKind[], start: number, duration: number, newKind: TrackKind) {
+export function trackWithRoom(p: Project, kinds: TrackKind[], start: number, duration: number, newKind: TrackKind) {
   for (const t of p.tracks) if (kinds.includes(t.kind) && !t.locked && isFree(t, start, duration)) return t
   const n = p.tracks.filter((t) => t.kind === newKind).length + 1
   const label =
@@ -71,7 +97,11 @@ export function removeAsset(p: Project, assetId: string) {
  * Put an asset on the timeline. Video/images append to the main track by default;
  * audio goes to an audio track at `at` (or 0).
  */
-export function insertAsset(p: Project, assetId: string, opts: { at?: number; trackId?: string } = {}): string {
+export function insertAsset(
+  p: Project,
+  assetId: string,
+  opts: { at?: number; trackId?: string; overlay?: boolean } = {},
+): string {
   const asset = p.assets[assetId]
   if (!asset) throw new Error(`Unknown asset ${assetId}`)
   const duration = asset.kind === 'image' ? DEFAULT_IMAGE_DURATION : Math.max(frameUs(p.canvas.fps), asset.duration)
@@ -81,6 +111,9 @@ export function insertAsset(p: Project, assetId: string, opts: { at?: number; tr
   if (asset.kind === 'audio') {
     start = Math.max(0, opts.at ?? 0)
     if (!track || !isFree(track, start, duration)) track = trackWithRoom(p, ['audio'], start, duration, 'audio')
+  } else if (opts.overlay) {
+    start = Math.max(0, opts.at ?? 0)
+    if (!track || !isFree(track, start, duration)) track = trackWithRoom(p, ['overlay'], start, duration, 'overlay')
   } else if (!track && opts.at === undefined) {
     track = p.tracks.find((t) => t.kind === 'video') ?? addTrack(p, 'video', 'Video')
     start = trackEnd(track)
@@ -103,8 +136,9 @@ export function insertAsset(p: Project, assetId: string, opts: { at?: number; tr
     muted: false,
     fadeIn: 0,
     fadeOut: 0,
-    transform: defaultTransform(),
+    transform: opts.overlay ? { ...defaultTransform(), scale: 0.42 } : defaultTransform(),
     adjust: defaultAdjust(),
+    ...mediaExtras(),
   }
   track.clips.push(clip)
   sortClips(track)
@@ -129,6 +163,7 @@ export function addText(
     fadeOut: 0,
     transform: { ...defaultTransform(), y: opts.y ?? Math.round(p.canvas.height * 0.22) },
     style: TextStyleSchema.parse(opts.style ?? {}),
+    ...clipExtras(),
   }
   track.clips.push(clip)
   sortClips(track)
@@ -155,7 +190,7 @@ export function moveClip(p: Project, id: string, start: number, trackId?: string
 }
 
 function compatible(clip: Clip, p: Project, kind: TrackKind) {
-  if (clip.type === 'text') return kind === 'text' || kind === 'overlay'
+  if (clip.type === 'text' || clip.type === 'sticker') return kind === 'text' || kind === 'overlay'
   if (clip.type === 'caption') return kind === 'caption'
   const a = p.assets[clip.assetId]
   if (!a) return false
@@ -185,9 +220,17 @@ export function trimStart(p: Project, id: string, newStart: number) {
     const earliest = clip.start - clip.inPoint / clip.speed
     s = Math.max(s, Math.ceil(earliest))
     clip.inPoint = Math.max(0, Math.round(clip.inPoint + (s - clip.start) * clip.speed))
+    if (clip.volumeEnvelope.length) clip.volumeEnvelope = shiftEnvelope(clip.volumeEnvelope, s - clip.start)
   }
+  if (clip.type !== 'caption' && s !== clip.start) shiftKeyframes(clip.keyframes, s - clip.start)
   clip.duration = end - s
   clip.start = s
+}
+
+function shiftEnvelope(env: { t: number; v: number }[], delta: number) {
+  if (delta <= 0) return env.map((pt) => ({ ...pt, t: pt.t - delta }))
+  const v0 = envelopeAt(env, delta)
+  return [{ t: 0, v: v0 }, ...env.filter((pt) => pt.t > delta).map((pt) => ({ ...pt, t: pt.t - delta }))]
 }
 
 /** Move the right edge to newEnd. */
@@ -216,13 +259,32 @@ export function splitClip(p: Project, id: string, t: number): string | null {
   const at = Math.round(t)
   if (at <= clip.start + min / 2 || at >= clipEnd(clip) - min / 2) return null
   const right = clone(clip) as Clip
-  right.id = newId(clip.type === 'text' ? 'txt' : clip.type === 'caption' ? 'cap' : 'clp')
+  right.id = newId(idPrefix(clip))
   right.start = at
   right.duration = clipEnd(clip) - at
   right.fadeIn = 0
-  if (right.type === 'media' && clip.type === 'media')
-    right.inPoint = Math.round(clip.inPoint + (at - clip.start) * clip.speed)
-  clip.duration = at - clip.start
+  const rel = at - clip.start
+  if (right.type === 'media' && clip.type === 'media') {
+    right.inPoint = Math.round(clip.inPoint + rel * clip.speed)
+    // A cut inside a clip is a straight cut: no transition into the right half.
+    right.transition = null
+    if (clip.volumeEnvelope.length) {
+      right.volumeEnvelope = shiftEnvelope(clip.volumeEnvelope, rel)
+      clip.volumeEnvelope = [
+        ...clip.volumeEnvelope.filter((pt) => pt.t < rel),
+        { t: rel, v: envelopeAt(clip.volumeEnvelope, rel) },
+      ]
+    }
+  }
+  if (right.type !== 'caption' && clip.type !== 'caption') {
+    const [l, r] = splitKeyframes(clip.keyframes, rel)
+    clip.keyframes = l
+    right.keyframes = r
+    // Entrance stays on the left half, exit and loop on the right.
+    right.animation = { ...right.animation, in: null }
+    clip.animation = { ...clip.animation, out: null }
+  }
+  clip.duration = rel
   clip.fadeOut = 0
   track.clips.push(right)
   sortClips(track)
@@ -258,7 +320,7 @@ export function duplicateClip(p: Project, id: string): string | null {
   if (!found) return null
   const { track, clip } = found
   const copy = clone(clip) as Clip
-  copy.id = newId(clip.type === 'text' ? 'txt' : clip.type === 'caption' ? 'cap' : 'clp')
+  copy.id = newId(idPrefix(clip))
   const after = clipEnd(clip)
   copy.start = isFree(track, after, clip.duration) ? after : trackEnd(track)
   track.clips.push(copy)

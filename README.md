@@ -14,8 +14,8 @@ AI-first video editor for the browser. Edit video by talking to it.
 | 1 | Editor core: import, timeline, playback, export | ✅ Done |
 | 2 | Captions and transcript editing | ✅ Done |
 | 3 | AI assistant | ✅ Done |
-| 4 | Creative panels and effects | ⏳ Next |
-| 5 | Workspace and assets | |
+| 4 | Creative panels and effects | ✅ Done |
+| 5 | Workspace and assets | ⏳ Next |
 | 6 | AI tools | |
 | 7 | Accounts, billing, team, settings | |
 | 8 | Hardening and launch | |
@@ -26,7 +26,9 @@ Requirements: Node 22+, pnpm 10.
 
 ```bash
 pnpm install
-cp apps/web/.dev.vars.example apps/web/.dev.vars   # set BETTER_AUTH_SECRET and OPENROUTER_API_KEY
+cp apps/web/.dev.vars.example apps/web/.dev.vars   # set BETTER_AUTH_SECRET and an AI provider:
+                                                   # OPENROUTER_API_KEY, or AI_BASE_URL + AI_API_KEY + AI_MODEL
+                                                   # for any OpenAI-compatible server
                                                    # ALLOW_AI_MOCK=1 enables the keyless test model (never in production)
 pnpm --filter web db:migrate:local                 # create the local D1 database
 pnpm dev                                           # http://localhost:3000
@@ -39,6 +41,7 @@ pnpm lint && pnpm typecheck && pnpm test           # lint, types, unit tests
 pnpm --filter web exec playwright install chromium # once
 pnpm e2e                                           # end-to-end (desktop + mobile)
 node apps/web/scripts/make-fixtures.mjs            # regenerate test media (Chromium, no ffmpeg)
+node apps/web/scripts/make-beat-wav.mjs            # regenerate the 120 BPM beat-sync fixture
 ```
 
 ## Deploy (Cloudflare)
@@ -63,4 +66,8 @@ apps/web            TanStack Start app (routes, UI, server functions)
   e2e               Playwright tests
 packages/schema     project document schema (zod), time in µs
 packages/engine     timeline commands, undo/redo, renderer; browser/ = decode, playback, export (Mediabunny)
+  src/render.ts     one render plan for preview, export and thumbnails (transitions, effects, masks, blend)
+  src/looks.ts      filters, effects, transitions, animations, stickers, keyframe maths
+  src/creative.ts   phase 4 commands (stickers, looks, keyframes, reframe, ducking, beat sync)
+apps/web/src/features/vision   on-device MediaPipe: background removal, face tracking for smart reframe
 ```
