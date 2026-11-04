@@ -115,32 +115,53 @@ async function run(id: string, token: string, report: (s: State) => void) {
   await dir.removeEntry(name).catch(() => {})
 }
 
+/**
+ * Start the render once per page load. Effects can run twice (React dev mode does it on purpose), and
+ * the first run strips the token from the address bar, so a second run must not start another render.
+ */
+let started: { id: string; state: State } | null = null
+const listeners = new Set<(s: State) => void>()
+
+function startOnce(id: string) {
+  if (started?.id === id) return started.state
+  const token = new URLSearchParams(location.hash.slice(1)).get('token') ?? ''
+  // Keep the token out of the address bar (and anything that might copy it from there).
+  history.replaceState(null, '', location.pathname)
+  const run0: State = { status: 'running', stage: 'Starting', progress: 0 }
+  const current = { id, state: run0 }
+  started = current
+  const report = (s: State) => {
+    current.state = s
+    window.__render = s
+    for (const l of listeners) l(s)
+  }
+  report(run0)
+  run(id, token, report)
+    .then(() => report({ status: 'done', stage: 'Done', progress: 1 }))
+    .catch(async (e) => {
+      if (e instanceof Gone || e instanceof ExportCancelled) {
+        report({ status: 'error', stage: 'Stopped', progress: 0, error: 'Cancelled' })
+        return
+      }
+      const message = e instanceof Error ? e.message : String(e)
+      await runner(id, token)
+        .call({ action: 'fail', error: message })
+        .catch(() => {})
+      report({ status: 'error', stage: 'Failed', progress: 0, error: message })
+    })
+  return run0
+}
+
 function Runner() {
   const { id } = Route.useParams()
   const [state, setState] = useState<State>({ status: 'running', stage: 'Starting', progress: 0 })
 
   useEffect(() => {
-    const token = new URLSearchParams(location.hash.slice(1)).get('token') ?? ''
-    // Keep the token out of the address bar (and anything that might copy it from there).
-    history.replaceState(null, '', location.pathname)
-    const report = (s: State) => {
-      window.__render = s
-      setState(s)
+    listeners.add(setState)
+    setState(startOnce(id))
+    return () => {
+      listeners.delete(setState)
     }
-    report({ status: 'running', stage: 'Starting', progress: 0 })
-    run(id, token, report)
-      .then(() => report({ status: 'done', stage: 'Done', progress: 1 }))
-      .catch(async (e) => {
-        if (e instanceof Gone || e instanceof ExportCancelled) {
-          report({ status: 'error', stage: 'Stopped', progress: 0, error: 'Cancelled' })
-          return
-        }
-        const message = e instanceof Error ? e.message : String(e)
-        await runner(id, token)
-          .call({ action: 'fail', error: message })
-          .catch(() => {})
-        report({ status: 'error', stage: 'Failed', progress: 0, error: message })
-      })
   }, [id])
 
   return (

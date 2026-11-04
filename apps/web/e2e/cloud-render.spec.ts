@@ -27,8 +27,13 @@ async function runnerFor(page: Page, id: string) {
 async function machine(browser: Browser, url: string) {
   const ctx = await browser.newContext()
   const p = await ctx.newPage()
+  // Every request the machine makes should succeed; a stray 401 means it lost its token.
+  const failed: string[] = []
+  p.on('response', (r) => {
+    if (r.status() >= 400) failed.push(`${r.status()} ${new URL(r.url()).pathname}`)
+  })
   await p.goto(url)
-  return { page: p, close: () => ctx.close() }
+  return { page: p, failed, close: () => ctx.close() }
 }
 
 test('cloud render: Pro only, renders the saved project on a machine, download, tokens are scoped', async ({
@@ -73,6 +78,10 @@ test('cloud render: Pro only, renders the saved project on a machine, download, 
   // The token leaves the address bar as soon as the page has it.
   await expect.poll(() => m.page.url()).not.toContain('token=')
   await expect(m.page.getByTestId('render-runner-state')).toHaveAttribute('data-status', 'done', { timeout: 120_000 })
+  expect(m.failed).toEqual([])
+  expect(await m.page.evaluate(() => (window as unknown as { __render?: { status: string } }).__render?.status)).toBe(
+    'done',
+  )
   await m.close()
 
   // The editor gets the finished file.
