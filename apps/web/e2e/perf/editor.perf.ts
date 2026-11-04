@@ -18,8 +18,29 @@ type Controller = {
 type Doc = { tracks: { kind: string; clips: { id: string; start: number; duration: number }[] }[] }
 type Win = { __frameloom: Controller; __perf?: { frames: number[]; long: number[]; stop: boolean } }
 
+/** Wait until the page has had a quiet moment, so setup work isn't measured as interaction. */
+async function settle(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        let quiet = 0
+        const check = () =>
+          requestIdleCallback(
+            (d) => {
+              quiet = d.timeRemaining() > 40 ? quiet + 1 : 0
+              if (quiet >= 3) done()
+              else check()
+            },
+            { timeout: 2000 },
+          )
+        check()
+      }),
+  )
+}
+
 /** Record frame intervals and long tasks until stopFrames(). */
 async function startFrames(page: Page) {
+  await settle(page)
   await page.evaluate(() => {
     const w = window as unknown as Win
     const perf = { frames: [] as number[], long: [] as number[], stop: false }
@@ -78,6 +99,21 @@ test('timeline stays smooth with 200 clips', async ({ page }) => {
   await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()
   await expect(page.getByTestId('clip')).toHaveCount(1)
 
+  // PERF_CPU_SLOWDOWN=4 approximates a slow CI runner or a mid-range phone.
+  const slowdown = Number(process.env.PERF_CPU_SLOWDOWN ?? 1)
+  if (slowdown > 1) {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: slowdown })
+  }
+  // Long tasks while the 200 clips first mount (logged, not budgeted: it happens once per open).
+  await page.evaluate(() => {
+    const w = window as unknown as { __setupLong: number[] }
+    w.__setupLong = []
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) w.__setupLong.push(Math.round(e.duration))
+    }).observe({ type: 'longtask' })
+  })
+
   // 200 back-to-back copies of the clip on the main track.
   const t0 = Date.now()
   await page.evaluate(() => {
@@ -91,6 +127,11 @@ test('timeline stays smooth with 200 clips', async ({ page }) => {
   })
   await expect(page.getByTestId('track-video').first().getByTestId('clip').first()).toBeVisible()
   console.log(`200 clips applied and rendered: ${Date.now() - t0} ms`)
+  await settle(page)
+  console.log(
+    'setup long tasks',
+    JSON.stringify(await page.evaluate(() => (window as unknown as { __setupLong: number[] }).__setupLong)),
+  )
 
   // Scroll across the timeline.
   const timeline = page.getByTestId('timeline')
