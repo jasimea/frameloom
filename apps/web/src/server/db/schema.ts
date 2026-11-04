@@ -410,3 +410,43 @@ export const webhook = sqliteTable(
   },
   (t) => [index('webhook_ws_idx').on(t.workspaceId)],
 )
+
+// ── Cloud render ─────────────────────────────────────────────────
+/**
+ * A server-side export: a headless Chrome in a container opens /render/:id and runs the same export
+ * engine as the browser. The runner authenticates with a one-off token (only its hash is stored).
+ */
+export const renderJob = sqliteTable(
+  'render_job',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => project.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** queued → running → done | error | cancelled */
+    status: text('status').notNull().default('queued'),
+    /** JSON RenderOptions. */
+    options: text('options').notNull(),
+    fileName: text('file_name').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    progress: integer('progress').notNull().default(0),
+    stage: text('stage').notNull().default('Waiting for a render machine'),
+    error: text('error'),
+    outputKey: text('output_key'),
+    uploadId: text('upload_id'),
+    size: integer('size'),
+    mime: text('mime'),
+    durationUs: integer('duration_us').notNull().default(0),
+    heartbeatAt: ts('heartbeat_at'),
+    createdAt: ts('created_at').notNull().default(now),
+    startedAt: ts('started_at'),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [index('render_ws_idx').on(t.workspaceId, t.createdAt), index('render_status_idx').on(t.status)],
+)

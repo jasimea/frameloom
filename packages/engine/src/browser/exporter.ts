@@ -10,6 +10,8 @@ import {
   Mp4OutputFormat,
   Output,
   QUALITY_HIGH,
+  StreamTarget,
+  type StreamTargetChunk,
   WavOutputFormat,
   WebMOutputFormat,
 } from 'mediabunny'
@@ -34,11 +36,17 @@ export interface ExportOptions {
   /** Small text mark in the corner (e.g. on free plans). */
   watermark?: string
   signal?: AbortSignal
+  /**
+   * Write MP4/WebM output here instead of memory (e.g. an OPFS file), so hour-long renders don't need
+   * the whole file in RAM. The result's `blob` is then null.
+   */
+  writable?: WritableStream<StreamTargetChunk>
   onProgress?: (p: { phase: 'audio' | 'video' | 'finalizing'; progress: number; etaSec: number | null }) => void
 }
 
 export interface ExportResult {
-  blob: Blob
+  /** Null when the output went to `writable`. */
+  blob: Blob | null
   mime: string
   extension: string
   width: number
@@ -131,9 +139,10 @@ export async function exportProject(p: Project, resolve: SourceResolver, o: Expo
   const hasAudio = audibleClips(p).length > 0
   const audioCodec = hasAudio ? await getFirstEncodableAudioCodec(webm ? ['opus'] : ['aac', 'opus']) : null
 
-  const target = new BufferTarget()
+  const target = o.writable ? new StreamTarget(o.writable, { chunked: true }) : new BufferTarget()
   const output = new Output({
-    format: webm ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: 'in-memory' }),
+    // Streaming to disk: moov goes at the end (no in-memory fast start), which every player handles.
+    format: webm ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: o.writable ? false : 'in-memory' }),
     target,
   })
   const canvas = new OffscreenCanvas(width, height)
@@ -186,7 +195,7 @@ export async function exportProject(p: Project, resolve: SourceResolver, o: Expo
 
   const mime = webm ? 'video/webm' : 'video/mp4'
   return {
-    blob: new Blob([target.buffer!], { type: mime }),
+    blob: target instanceof BufferTarget ? new Blob([target.buffer!], { type: mime }) : null,
     mime,
     extension: webm ? 'webm' : 'mp4',
     width,

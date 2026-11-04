@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
+import { ActivityButton } from '@/components/app/activity'
 import { LogoMark } from '@/components/app/logo'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -267,6 +268,7 @@ export function EditorHeader({ onExport }: { onExport: () => void }) {
         </Tooltip>
       </div>
       <div className="flex-1" />
+      <ActivityButton />
       <CommentsButton onClick={() => setCommentsOpen(true)} />
       <ShareMenu />
       <BrandMenu />

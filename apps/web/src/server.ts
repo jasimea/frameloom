@@ -4,6 +4,8 @@ import { securityHeaders, withHeaders } from './server/headers'
 import { allowed, clientIp, limitMessage } from './server/limits.server'
 import { runMaintenance } from './server/maintenance.server'
 
+export { RenderContainer } from './server/render-container'
+
 /**
  * Worker entry: TanStack Start handles routing; this wrapper adds security headers,
  * brute-force limits on the sign-in endpoints, and the daily maintenance cron.

@@ -19,6 +19,8 @@ export interface Plan {
   maxExport: number
   watermark: boolean
   reviewLinks: boolean
+  /** Server-side export (headless Chrome in a container) for long or heavy projects. */
+  cloudRender: boolean
   features: string[]
 }
 
@@ -34,6 +36,7 @@ export const PLANS: Record<PlanId, Plan> = {
     maxExport: 1080,
     watermark: true,
     reviewLinks: true,
+    cloudRender: false,
     features: ['2 seats', '2 GB storage', '$5 of AI per month', '1080p export with a small watermark'],
   },
   pro: {
@@ -47,11 +50,13 @@ export const PLANS: Record<PlanId, Plan> = {
     maxExport: 2160,
     watermark: false,
     reviewLinks: true,
+    cloudRender: true,
     features: [
       '3 seats',
       '100 GB storage',
       '$50 of AI per month',
       '4K export, no watermark',
+      'Cloud render for long videos',
       'Brand kits and templates',
     ],
   },
@@ -66,6 +71,7 @@ export const PLANS: Record<PlanId, Plan> = {
     maxExport: 2160,
     watermark: false,
     reviewLinks: true,
+    cloudRender: true,
     features: ['10 seats', '1 TB storage', '$200 of AI per month', 'Everything in Pro', 'Priority support'],
   },
 }

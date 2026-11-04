@@ -186,7 +186,7 @@ export class EditorController {
     }
     if (a.kind === 'image' && !s.thumbs[a.id]) {
       const src = await this.resolve(a.id)
-      const url = typeof src === 'string' ? src : URL.createObjectURL(src)
+      const url = typeof src === 'string' ? src : src instanceof Blob ? URL.createObjectURL(src) : src.url
       this.ui.setState((u) => ({ thumbs: { ...u.thumbs, [a.id]: url } }))
     }
   }

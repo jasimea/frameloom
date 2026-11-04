@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import { and, eq, inArray, isNotNull, lt, type SQL } from 'drizzle-orm'
 import { READ_NOTIFICATION_DAYS, TRASH_DAYS } from '@/lib/retention'
 import { createDb, schema } from './db'
+import { sweepRenders } from './renders.server'
 
 const DAY = 86_400_000
 const CHUNK = 90
@@ -68,7 +69,9 @@ export async function runMaintenance(now = Date.now()) {
       ),
     )
     .returning({ id: schema.notification.id })
+  const renders = await sweepRenders(now)
   return {
+    ...renders,
     projects,
     sessions: sessions.length,
     verifications: verifications.length,

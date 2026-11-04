@@ -27,6 +27,7 @@ import { Route as AppTemplatesRouteImport } from './routes/_app/templates'
 import { Route as ApiErrorsRouteImport } from './routes/api/errors'
 import { Route as EditProjectIdRouteImport } from './routes/edit.$projectId'
 import { Route as InviteIdRouteImport } from './routes/invite.$id'
+import { Route as RenderIdRouteImport } from './routes/render.$id'
 import { Route as ReviewTokenRouteImport } from './routes/review.$token'
 import { Route as AppAiDubRouteImport } from './routes/_app/ai/dub'
 import { Route as AppAiScriptRouteImport } from './routes/_app/ai/script'
@@ -50,10 +51,13 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiDevMaintenanceRouteImport } from './routes/api/dev/maintenance'
 import { Route as ApiDevOutboxRouteImport } from './routes/api/dev/outbox'
 import { Route as ApiDevPlanRouteImport } from './routes/api/dev/plan'
+import { Route as ApiDevRenderUrlRouteImport } from './routes/api/dev/render-url'
 import { Route as ApiDevWebhookSinkRouteImport } from './routes/api/dev/webhook-sink'
 import { Route as ApiMediaAssetIdRouteImport } from './routes/api/media/$assetId'
+import { Route as ApiRendersIdRouteImport } from './routes/api/renders/$id'
 import { Route as ApiStripeWebhookRouteImport } from './routes/api/stripe/webhook'
 import { Route as ApiDevBrandSiteSplatRouteImport } from './routes/api/dev/brand-site.$'
+import { Route as ApiRendersIdFileRouteImport } from './routes/api/renders/$id.file'
 import { Route as ApiAiMockV1ChatCompletionsRouteImport } from './routes/api/ai/mock/v1/chat/completions'
 
 const AppRoute = AppRouteImport.update({
@@ -143,6 +147,11 @@ const EditProjectIdRoute = EditProjectIdRouteImport.update({
 const InviteIdRoute = InviteIdRouteImport.update({
   id: '/invite/$id',
   path: '/invite/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RenderIdRoute = RenderIdRouteImport.update({
+  id: '/render/$id',
+  path: '/render/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReviewTokenRoute = ReviewTokenRouteImport.update({
@@ -261,6 +270,11 @@ const ApiDevPlanRoute = ApiDevPlanRouteImport.update({
   path: '/api/dev/plan',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDevRenderUrlRoute = ApiDevRenderUrlRouteImport.update({
+  id: '/api/dev/render-url',
+  path: '/api/dev/render-url',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDevWebhookSinkRoute = ApiDevWebhookSinkRouteImport.update({
   id: '/api/dev/webhook-sink',
   path: '/api/dev/webhook-sink',
@@ -269,6 +283,11 @@ const ApiDevWebhookSinkRoute = ApiDevWebhookSinkRouteImport.update({
 const ApiMediaAssetIdRoute = ApiMediaAssetIdRouteImport.update({
   id: '/api/media/$assetId',
   path: '/api/media/$assetId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRendersIdRoute = ApiRendersIdRouteImport.update({
+  id: '/api/renders/$id',
+  path: '/api/renders/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiStripeWebhookRoute = ApiStripeWebhookRouteImport.update({
@@ -280,6 +299,11 @@ const ApiDevBrandSiteSplatRoute = ApiDevBrandSiteSplatRouteImport.update({
   id: '/api/dev/brand-site/$',
   path: '/api/dev/brand-site/$',
   getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRendersIdFileRoute = ApiRendersIdFileRouteImport.update({
+  id: '/file',
+  path: '/file',
+  getParentRoute: () => ApiRendersIdRoute,
 } as any)
 const ApiAiMockV1ChatCompletionsRoute =
   ApiAiMockV1ChatCompletionsRouteImport.update({
@@ -306,6 +330,7 @@ export interface FileRoutesByFullPath {
   '/api/errors': typeof ApiErrorsRoute
   '/edit/$projectId': typeof EditProjectIdRoute
   '/invite/$id': typeof InviteIdRoute
+  '/render/$id': typeof RenderIdRoute
   '/review/$token': typeof ReviewTokenRoute
   '/ai/dub': typeof AppAiDubRoute
   '/ai/script': typeof AppAiScriptRoute
@@ -328,11 +353,14 @@ export interface FileRoutesByFullPath {
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
   '/api/dev/outbox': typeof ApiDevOutboxRoute
   '/api/dev/plan': typeof ApiDevPlanRoute
+  '/api/dev/render-url': typeof ApiDevRenderUrlRoute
   '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/renders/$id': typeof ApiRendersIdRouteWithChildren
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/settings/': typeof AppSettingsIndexRoute
   '/api/dev/brand-site/$': typeof ApiDevBrandSiteSplatRoute
+  '/api/renders/$id/file': typeof ApiRendersIdFileRoute
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRoutesByTo {
@@ -351,6 +379,7 @@ export interface FileRoutesByTo {
   '/api/errors': typeof ApiErrorsRoute
   '/edit/$projectId': typeof EditProjectIdRoute
   '/invite/$id': typeof InviteIdRoute
+  '/render/$id': typeof RenderIdRoute
   '/review/$token': typeof ReviewTokenRoute
   '/': typeof AppIndexRoute
   '/ai/dub': typeof AppAiDubRoute
@@ -374,11 +403,14 @@ export interface FileRoutesByTo {
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
   '/api/dev/outbox': typeof ApiDevOutboxRoute
   '/api/dev/plan': typeof ApiDevPlanRoute
+  '/api/dev/render-url': typeof ApiDevRenderUrlRoute
   '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/renders/$id': typeof ApiRendersIdRouteWithChildren
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/settings': typeof AppSettingsIndexRoute
   '/api/dev/brand-site/$': typeof ApiDevBrandSiteSplatRoute
+  '/api/renders/$id/file': typeof ApiRendersIdFileRoute
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRoutesById {
@@ -400,6 +432,7 @@ export interface FileRoutesById {
   '/api/errors': typeof ApiErrorsRoute
   '/edit/$projectId': typeof EditProjectIdRoute
   '/invite/$id': typeof InviteIdRoute
+  '/render/$id': typeof RenderIdRoute
   '/review/$token': typeof ReviewTokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/ai/dub': typeof AppAiDubRoute
@@ -423,11 +456,14 @@ export interface FileRoutesById {
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
   '/api/dev/outbox': typeof ApiDevOutboxRoute
   '/api/dev/plan': typeof ApiDevPlanRoute
+  '/api/dev/render-url': typeof ApiDevRenderUrlRoute
   '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
+  '/api/renders/$id': typeof ApiRendersIdRouteWithChildren
   '/api/stripe/webhook': typeof ApiStripeWebhookRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
   '/api/dev/brand-site/$': typeof ApiDevBrandSiteSplatRoute
+  '/api/renders/$id/file': typeof ApiRendersIdFileRoute
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRouteTypes {
@@ -450,6 +486,7 @@ export interface FileRouteTypes {
     | '/api/errors'
     | '/edit/$projectId'
     | '/invite/$id'
+    | '/render/$id'
     | '/review/$token'
     | '/ai/dub'
     | '/ai/script'
@@ -472,11 +509,14 @@ export interface FileRouteTypes {
     | '/api/dev/maintenance'
     | '/api/dev/outbox'
     | '/api/dev/plan'
+    | '/api/dev/render-url'
     | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
+    | '/api/renders/$id'
     | '/api/stripe/webhook'
     | '/settings/'
     | '/api/dev/brand-site/$'
+    | '/api/renders/$id/file'
     | '/api/ai/mock/v1/chat/completions'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -495,6 +535,7 @@ export interface FileRouteTypes {
     | '/api/errors'
     | '/edit/$projectId'
     | '/invite/$id'
+    | '/render/$id'
     | '/review/$token'
     | '/'
     | '/ai/dub'
@@ -518,11 +559,14 @@ export interface FileRouteTypes {
     | '/api/dev/maintenance'
     | '/api/dev/outbox'
     | '/api/dev/plan'
+    | '/api/dev/render-url'
     | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
+    | '/api/renders/$id'
     | '/api/stripe/webhook'
     | '/settings'
     | '/api/dev/brand-site/$'
+    | '/api/renders/$id/file'
     | '/api/ai/mock/v1/chat/completions'
   id:
     | '__root__'
@@ -543,6 +587,7 @@ export interface FileRouteTypes {
     | '/api/errors'
     | '/edit/$projectId'
     | '/invite/$id'
+    | '/render/$id'
     | '/review/$token'
     | '/_app/'
     | '/_app/ai/dub'
@@ -566,11 +611,14 @@ export interface FileRouteTypes {
     | '/api/dev/maintenance'
     | '/api/dev/outbox'
     | '/api/dev/plan'
+    | '/api/dev/render-url'
     | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
+    | '/api/renders/$id'
     | '/api/stripe/webhook'
     | '/_app/settings/'
     | '/api/dev/brand-site/$'
+    | '/api/renders/$id/file'
     | '/api/ai/mock/v1/chat/completions'
   fileRoutesById: FileRoutesById
 }
@@ -586,14 +634,17 @@ export interface RootRouteChildren {
   ApiErrorsRoute: typeof ApiErrorsRoute
   EditProjectIdRoute: typeof EditProjectIdRoute
   InviteIdRoute: typeof InviteIdRoute
+  RenderIdRoute: typeof RenderIdRoute
   ReviewTokenRoute: typeof ReviewTokenRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiDevMaintenanceRoute: typeof ApiDevMaintenanceRoute
   ApiDevOutboxRoute: typeof ApiDevOutboxRoute
   ApiDevPlanRoute: typeof ApiDevPlanRoute
+  ApiDevRenderUrlRoute: typeof ApiDevRenderUrlRoute
   ApiDevWebhookSinkRoute: typeof ApiDevWebhookSinkRoute
   ApiMediaAssetIdRoute: typeof ApiMediaAssetIdRoute
+  ApiRendersIdRoute: typeof ApiRendersIdRouteWithChildren
   ApiStripeWebhookRoute: typeof ApiStripeWebhookRoute
   ApiDevBrandSiteSplatRoute: typeof ApiDevBrandSiteSplatRoute
   ApiAiMockV1ChatCompletionsRoute: typeof ApiAiMockV1ChatCompletionsRoute
@@ -725,6 +776,13 @@ declare module '@tanstack/react-router' {
       path: '/invite/$id'
       fullPath: '/invite/$id'
       preLoaderRoute: typeof InviteIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/render/$id': {
+      id: '/render/$id'
+      path: '/render/$id'
+      fullPath: '/render/$id'
+      preLoaderRoute: typeof RenderIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/review/$token': {
@@ -888,6 +946,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiDevPlanRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/dev/render-url': {
+      id: '/api/dev/render-url'
+      path: '/api/dev/render-url'
+      fullPath: '/api/dev/render-url'
+      preLoaderRoute: typeof ApiDevRenderUrlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/dev/webhook-sink': {
       id: '/api/dev/webhook-sink'
       path: '/api/dev/webhook-sink'
@@ -900,6 +965,13 @@ declare module '@tanstack/react-router' {
       path: '/api/media/$assetId'
       fullPath: '/api/media/$assetId'
       preLoaderRoute: typeof ApiMediaAssetIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/renders/$id': {
+      id: '/api/renders/$id'
+      path: '/api/renders/$id'
+      fullPath: '/api/renders/$id'
+      preLoaderRoute: typeof ApiRendersIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/stripe/webhook': {
@@ -915,6 +987,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/dev/brand-site/$'
       preLoaderRoute: typeof ApiDevBrandSiteSplatRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/renders/$id/file': {
+      id: '/api/renders/$id/file'
+      path: '/file'
+      fullPath: '/api/renders/$id/file'
+      preLoaderRoute: typeof ApiRendersIdFileRouteImport
+      parentRoute: typeof ApiRendersIdRoute
     }
     '/api/ai/mock/v1/chat/completions': {
       id: '/api/ai/mock/v1/chat/completions'
@@ -992,6 +1071,18 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
+interface ApiRendersIdRouteChildren {
+  ApiRendersIdFileRoute: typeof ApiRendersIdFileRoute
+}
+
+const ApiRendersIdRouteChildren: ApiRendersIdRouteChildren = {
+  ApiRendersIdFileRoute: ApiRendersIdFileRoute,
+}
+
+const ApiRendersIdRouteWithChildren = ApiRendersIdRoute._addFileChildren(
+  ApiRendersIdRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   ForgotPasswordRoute: ForgotPasswordRoute,
@@ -1004,14 +1095,17 @@ const rootRouteChildren: RootRouteChildren = {
   ApiErrorsRoute: ApiErrorsRoute,
   EditProjectIdRoute: EditProjectIdRoute,
   InviteIdRoute: InviteIdRoute,
+  RenderIdRoute: RenderIdRoute,
   ReviewTokenRoute: ReviewTokenRoute,
   ApiAiChatRoute: ApiAiChatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiDevMaintenanceRoute: ApiDevMaintenanceRoute,
   ApiDevOutboxRoute: ApiDevOutboxRoute,
   ApiDevPlanRoute: ApiDevPlanRoute,
+  ApiDevRenderUrlRoute: ApiDevRenderUrlRoute,
   ApiDevWebhookSinkRoute: ApiDevWebhookSinkRoute,
   ApiMediaAssetIdRoute: ApiMediaAssetIdRoute,
+  ApiRendersIdRoute: ApiRendersIdRouteWithChildren,
   ApiStripeWebhookRoute: ApiStripeWebhookRoute,
   ApiDevBrandSiteSplatRoute: ApiDevBrandSiteSplatRoute,
   ApiAiMockV1ChatCompletionsRoute: ApiAiMockV1ChatCompletionsRoute,

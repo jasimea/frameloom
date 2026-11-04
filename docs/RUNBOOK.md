@@ -21,7 +21,7 @@ Set `vars.APP_URL` in `wrangler.jsonc` to the public URL (for example `https://a
 | `OPENROUTER_API_KEY`, or `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` | assistant and AI tools | AI shows "not configured" |
 | `ELEVENLABS_API_KEY` | AI voiceover and dubbing | AI voice is unavailable |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google" | email + password only |
-| `RESEND_API_KEY`, `EMAIL_FROM` | invite and notification emails | in-app only; invite links are copied by hand |
+| `RESEND_API_KEY`, `EMAIL_FROM` | email confirmation, password reset, invite and notification emails | **effectively required**: people can't confirm their email, so they can't receive shares or accept invites, and can't reset a forgotten password |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM` | paid plans | billing page says it is not set up |
 | `SENTRY_DSN` | error alerts | errors only in Workers Logs |
 
@@ -29,6 +29,8 @@ Set `vars.APP_URL` in `wrangler.jsonc` to the public URL (for example `https://a
 wrangler secret put BETTER_AUTH_SECRET    # and so on
 pnpm deploy
 ```
+
+`pnpm deploy` also builds and pushes the cloud render image (`apps/render/Dockerfile`), so the machine you deploy from needs Docker running. Cloud render needs the Workers Paid plan (Containers). See §7.
 
 **Never** set `ALLOW_AI_MOCK` in production: it enables the test model and the `/api/dev/*` routes.
 
@@ -46,6 +48,7 @@ wrangler r2 bucket lifecycle add frameloom-media abort-uploads --abort-multipart
 | Job | When | What | Where to look |
 |---|---|---|---|
 | Maintenance (Cron Trigger `17 3 * * *`) | daily, 03:17 UTC | deletes projects in the trash for 30+ days (and their files), expired sessions, sign-in tokens, invites, review links expired 30+ days, read notifications older than 90 days | Workers Logs: `"job":"maintenance"` |
+| Cloud render sweep (same cron, and on every Activity refresh) | daily + on read | fails renders whose machine went quiet for 5 min (15 min if still queued) and stops the container; deletes finished render files after 7 days | Workers Logs: `"job":"maintenance"` (`staleRenders`, `expiredRenders`) |
 | D1 backup (GitHub Action `backup.yml`) | daily, 02:41 UTC | exports D1 to `frameloom-backups/d1/frameloom-YYYY-MM-DD.sql.gz` | Actions tab; needs `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` repo secrets |
 | D1 Time Travel | always | point-in-time restore for the last 30 days | `wrangler d1 time-travel info frameloom` |
 
@@ -65,6 +68,8 @@ Rate limits are in `wrangler.jsonc` (`ratelimits`) and applied in `src/server.ts
 
 Limits are per Cloudflare location and approximate. To change one, edit `wrangler.jsonc` and deploy.
 
+Cloud render: Pro and Team only, at most 2 running per workspace, timelines up to 60 minutes, `max_instances` containers in total (`wrangler.jsonc`). Starting one counts against `UPLOAD_LIMITER`.
+
 Other controls: each workspace has a monthly AI spending limit (Settings → AI). Storage, seats and export quality follow the plan. Uploads are checked by their bytes and anything that is not video, audio or image is deleted. Media is served with a safe content type and a sandbox CSP. Text from media and the web is wrapped as untrusted data in every AI prompt.
 
 ## 4. Incidents
@@ -80,6 +85,8 @@ Other controls: each workspace has a monthly AI spending limit (Settings → AI)
 **Stripe and the plan disagree.** Stripe is the source of truth. Re-send the latest `customer.subscription.updated` event from the Stripe dashboard. The webhook is idempotent.
 
 **Leaked secret.** `wrangler secret put <NAME>` with a new value and deploy. Rotating `BETTER_AUTH_SECRET` signs everyone out. Rotate webhook signing secrets in Settings → Integrations.
+
+**Cloud renders failing or stuck.** Workers Logs for the container (filter on the render id) show each stage, `pageerror` and `console` lines from the headless Chrome. Common causes: `APP_URL` is wrong (the machine opens `APP_URL/render/:id`), the image failed to build at deploy, or `max_instances` is reached (jobs wait in `queued`, then fail after 15 min). A render can be cancelled from Activity; that stops its container. People can always export in the browser instead.
 
 ## 5. Restore
 
@@ -105,3 +112,18 @@ Media in R2 is not versioned. A deleted project's files are gone once the 30-day
 ## 6. Checks before each release
 
 `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e && pnpm --filter web perf`. CI runs all of these on every push to `main`.
+
+## 7. Cloud render
+
+Long or heavy exports can run on a server instead of the person's device (export dialog → **Render on: Cloud**).
+
+- **How it works.** `startCloudRender` snapshots the saved project to `renders/<id>/doc.json` and starts a `RenderContainer` (one per job; `src/server/render-container.ts`). The container (`apps/render`) runs headless Google Chrome, which opens `APP_URL/render/<id>#token=…`. That page runs the **same export engine as the editor**, so output matches a browser export. It streams the encoded file to disk (OPFS), uploads it to R2 in 10 MB parts and reports progress. The container exits when the page reports done or failed.
+- **Security.** Each job has a random token; only its SHA-256 is stored. The token can read only that job's snapshot and the media it uses, and can write only that job's output. It stops working once the job is done, failed or cancelled. Files download from `/api/renders/<id>/file` for the person who started the render or a workspace admin.
+- **Sizing.** `instance_type: standard-4` (4 vCPU, 12 GB RAM). Rendering speed on it hasn't been measured yet; time a 10-minute 1080p render after the first deploy. The containers have no GPU, so Chrome encodes in software. Change `instance_type` / `max_instances` in `wrangler.jsonc`.
+- **Local development.** `pnpm dev` doesn't need Docker: jobs wait in `queued` until something opens the runner page (`e2e/cloud-render.spec.ts` does this through `POST /api/dev/render-url`). To run real containers locally, start Docker and run `CONTAINERS=1 pnpm dev`. To try the image on its own:
+
+  ```bash
+  docker build --platform linux/amd64 -t frameloom-render apps/render
+  docker run --rm -p 8080:8080 frameloom-render
+  curl -X POST localhost:8080/run -d '{"url":"http://host.docker.internal:3000/render/<id>#token=<token>"}'
+  ```

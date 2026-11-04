@@ -26,7 +26,13 @@ const dropOrtWasm = (): Plugin => ({
   },
 })
 
-export default defineConfig({
+/**
+ * Cloud render runs in a container. Local dev and tests don't need Docker: unless CONTAINERS=1, the
+ * dev server skips containers and leaves jobs for something to open the runner page (tests do).
+ */
+const devContainers = process.env.CONTAINERS === '1'
+
+export default defineConfig(({ command }) => ({
   resolve: { tsconfigPaths: true },
   server: { port: 3000, strictPort: true },
   define: { __ORT_VERSION__: JSON.stringify(ortVersion()) },
@@ -34,10 +40,16 @@ export default defineConfig({
   optimizeDeps: { include: ['mediabunny', '@huggingface/transformers', 'idb-keyval', 'zustand', 'immer'] },
   worker: { format: 'es', plugins: () => [dropOrtWasm()] },
   plugins: [
-    cloudflare({ viteEnvironment: { name: 'ssr' } }),
+    cloudflare({
+      viteEnvironment: { name: 'ssr' },
+      config:
+        command === 'serve' && !devContainers
+          ? (c) => ({ dev: { ...c.dev, enable_containers: false }, vars: { ...c.vars, RENDER_RUNNER: 'manual' } })
+          : undefined,
+    }),
     tailwindcss(),
     tanstackStart(),
     viteReact(),
     dropOrtWasm(),
   ],
-})
+}))

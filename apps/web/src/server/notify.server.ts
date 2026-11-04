@@ -14,6 +14,7 @@ export const NOTIFICATION_EVENTS = {
   share: 'Projects shared with you',
   invite: 'Workspace invitations',
   member: 'People joining your workspace',
+  render: 'Cloud renders that finish',
 } as const
 export type NotificationEvent = keyof typeof NOTIFICATION_EVENTS
 

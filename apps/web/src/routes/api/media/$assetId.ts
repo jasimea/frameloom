@@ -6,6 +6,7 @@ import { assetAccess } from '@/server/access.server'
 import { createDb, schema } from '@/server/db'
 import { HttpError, requireActor } from '@/server/guard'
 import { handle, parseRange } from '@/server/http'
+import { bearer, renderDocKey, runnerJob } from '@/server/renders.server'
 import { reviewByToken } from '@/server/review.server'
 import { matchesKind, SNIFF_BYTES, safeMediaType } from '@/server/sniff'
 
@@ -28,17 +29,32 @@ async function reviewAsset(token: string, assetId: string) {
   return a
 }
 
+async function renderAsset(renderId: string, token: string, assetId: string) {
+  const job = await runnerJob(renderId, token)
+  const snap = await env.MEDIA.get(renderDocKey(job.id))
+  const doc = snap ? ((await snap.json()) as { assets?: Record<string, unknown> }) : null
+  if (!doc?.assets || !Object.hasOwn(doc.assets, assetId)) throw new HttpError(404, 'Asset not found')
+  const a = await createDb(env.DB).select().from(schema.asset).where(eq(schema.asset.id, assetId)).get()
+  if (!a) throw new HttpError(404, 'Asset not found')
+  return a
+}
+
 export const Route = createFileRoute('/api/media/$assetId')({
   server: {
     handlers: {
       /** Stream an asset, honouring Range requests (needed for seeking). */
       GET: ({ request, params }) =>
         handle(async () => {
-          // Review links stream the media their project uses, without an account.
-          const reviewToken = new URL(request.url).searchParams.get('review')
-          const a = reviewToken
-            ? await reviewAsset(reviewToken, params.assetId)
-            : await assetAccess(await requireActor(request), params.assetId, 'read')
+          // Review links stream the media their project uses, without an account. So do cloud render
+          // machines, for the media in the snapshot they were given.
+          const search = new URL(request.url).searchParams
+          const reviewToken = search.get('review')
+          const render = search.get('render')
+          const a = render
+            ? await renderAsset(render, bearer(request), params.assetId)
+            : reviewToken
+              ? await reviewAsset(reviewToken, params.assetId)
+              : await assetAccess(await requireActor(request), params.assetId, 'read')
           if (a.status !== 'ready') throw new HttpError(409, 'Upload not finished')
           const head = await env.MEDIA.head(a.r2Key)
           if (!head) throw new HttpError(404, 'File missing')

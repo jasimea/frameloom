@@ -299,7 +299,12 @@ export class FrameStore {
     const p = (async () => {
       try {
         const src = await this.resolve(asset.id)
-        const blob = typeof src === 'string' ? await (await fetch(src)).blob() : src
+        const blob =
+          src instanceof Blob
+            ? src
+            : typeof src === 'string'
+              ? await (await fetch(src)).blob()
+              : await (await fetch(src.url, { headers: src.headers })).blob()
         const bmp = await createImageBitmap(blob)
         let img: FrameImage = { image: bmp, width: bmp.width, height: bmp.height }
         if (process) {

@@ -1,14 +1,22 @@
 import type { Asset, AssetKind } from '@frameloom/schema'
 import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input, UrlSource } from 'mediabunny'
 
-/** Where an asset's bytes come from: a local Blob (fast) or a URL (streamed with range requests). */
-export type SourceRef = Blob | string
+/**
+ * Where an asset's bytes come from: a local Blob (fast) or a URL (streamed with range requests),
+ * optionally with request headers (the cloud render machine authenticates with one).
+ */
+export type SourceRef = Blob | string | { url: string; headers: Record<string, string> }
 export type SourceResolver = (assetId: string) => Promise<SourceRef>
 
 export function openInput(src: SourceRef) {
   return new Input({
     formats: ALL_FORMATS,
-    source: typeof src === 'string' ? new UrlSource(src) : new BlobSource(src),
+    source:
+      typeof src === 'string'
+        ? new UrlSource(src)
+        : src instanceof Blob
+          ? new BlobSource(src)
+          : new UrlSource(src.url, { requestInit: { headers: src.headers } }),
   })
 }
 

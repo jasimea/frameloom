@@ -6,7 +6,9 @@
   "main": "src/server.ts",
   "observability": { "enabled": true },
   "vars": {
-    "APP_URL": "http://localhost:3000"
+    "APP_URL": "http://localhost:3000",
+    // "container" in production; dev and test servers use "manual" (see vite.config.ts).
+    "RENDER_RUNNER": "container"
   },
   "d1_databases": [
     {
@@ -25,6 +27,17 @@
     { "name": "UPLOAD_LIMITER", "namespace_id": "1004", "simple": { "limit": 120, "period": 60 } },
     { "name": "GUEST_LIMITER", "namespace_id": "1005", "simple": { "limit": 20, "period": 60 } }
   ],
+  // Cloud render: one container per job running headless Chrome (apps/render). See RUNBOOK §7.
+  "containers": [
+    {
+      "class_name": "RenderContainer",
+      "image": "../render/Dockerfile",
+      "instance_type": "standard-4",
+      "max_instances": 10
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "RENDER", "class_name": "RenderContainer" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RenderContainer"] }],
   // Daily housekeeping: empty old trash, drop expired sessions/invites/links (src/server/maintenance.server.ts).
   "triggers": { "crons": ["17 3 * * *"] }
 }

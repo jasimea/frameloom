@@ -7,8 +7,9 @@ import {
   GIF_MAX_FPS,
   GIF_MAX_SHORT_EDGE,
 } from '@frameloom/engine/browser'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import { CheckCircle2, Copy, Download, FileText, Loader2, Sparkles } from 'lucide-react'
+import { CheckCircle2, Cloud, Copy, Download, FileText, Laptop, Loader2, Sparkles, XCircle } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -26,10 +27,13 @@ import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { formatSize, RENDERS_KEY, renderFileUrl, useCancelRender, useCloudRenders } from '@/features/jobs/cloud-renders'
 import { visionProcessors } from '@/features/vision/vision'
 import { copyText } from '@/lib/clipboard'
 import { planOf } from '@/lib/plans'
+import { MAX_RENDER_MINUTES, type RenderOptions, type RenderSummary } from '@/lib/render'
 import { cn } from '@/lib/utils'
+import { startCloudRender } from '@/server/renders'
 import { useDoc, useEditor } from './context'
 
 export function useExportDialog() {
@@ -41,6 +45,7 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'running'; label: string; progress: number; eta: number | null }
   | { kind: 'done'; url: string; size: number; name: string }
+  | { kind: 'cloud'; id: string }
 
 const RES = [480, 720, 1080, 1440, 2160] as const
 const RES_LABEL: Record<(typeof RES)[number], string> = {
@@ -85,13 +90,59 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
   const cues = subtitleCues(doc).length
   const [name, setName] = useState(() => slug(doc.name))
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
+  const [where, setWhere] = useState<'device' | 'cloud'>('device')
+  const qc = useQueryClient()
   const abort = useRef<AbortController | null>(null)
+  const cloud = where === 'cloud'
+  const cloudBlocked = !plan.cloudRender
+    ? 'Cloud render is part of the Pro and Team plans'
+    : ed.access === 'view'
+      ? 'You can view this project but not render it'
+      : projectDuration(doc) > MAX_RENDER_MINUTES * 60e6
+        ? `Cloud render takes videos up to ${MAX_RENDER_MINUTES} minutes`
+        : null
   const gif = format === 'gif'
   const audioOnly = format === 'audio'
   const size = exportSize(doc, gif ? Math.min(res, GIF_MAX_SHORT_EDGE) : res)
   const empty = projectDuration(doc) <= 0
 
+  async function runCloud() {
+    ed.player?.pause()
+    setPhase({ kind: 'running', label: 'Saving your project…', progress: 0, eta: null })
+    try {
+      await ed.saveNow()
+      const ui = ed.ui.getState()
+      if (ui.save !== 'saved') throw new Error('Your latest changes aren’t saved yet. Try again in a moment.')
+      const uploading = Object.values(ui.uploads).filter((u) => u.status === 'probing' || u.status === 'uploading')
+      if (uploading.length)
+        throw new Error(
+          uploading.length === 1
+            ? 'One file is still uploading. Cloud render can start when it finishes.'
+            : `${uploading.length} files are still uploading. Cloud render can start when they finish.`,
+        )
+      const r = await startCloudRender({
+        data: {
+          projectId: doc.id,
+          name,
+          options: {
+            height: res,
+            fps: Number(fps) as RenderOptions['fps'],
+            format: format === 'webm' ? 'webm' : 'mp4',
+            burnCaptions: burn,
+          },
+        },
+      })
+      qc.setQueryData<RenderSummary[]>(RENDERS_KEY, (old) => [r, ...(old ?? []).filter((x) => x.id !== r.id)])
+      void qc.invalidateQueries({ queryKey: RENDERS_KEY })
+      setPhase({ kind: 'cloud', id: r.id })
+    } catch (e) {
+      setPhase({ kind: 'idle' })
+      toast.error(e instanceof Error ? e.message : 'Could not start the cloud render')
+    }
+  }
+
   async function run() {
+    if (cloud) return runCloud()
     ed.player?.pause()
     abort.current = new AbortController()
     setPhase({ kind: 'running', label: 'Preparing…', progress: 0, eta: null })
@@ -114,6 +165,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
           }),
       })
       const file = `${name || 'frameloom-export'}.${out.extension}`
+      if (!out.blob) throw new Error('Export produced no file')
       const url = URL.createObjectURL(out.blob)
       setPhase({ kind: 'done', url, size: out.blob.size, name: file })
       download(url, file)
@@ -129,6 +181,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
   function close(open: boolean) {
     if (!open && phase.kind === 'running') return
     if (!open && phase.kind === 'done') URL.revokeObjectURL(phase.url)
+    // Cloud renders keep going on the server; closing only hides the progress.
     if (!open) setPhase({ kind: 'idle' })
     setOpen(open)
   }
@@ -138,10 +191,16 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
       <DialogContent className="sm:max-w-lg" data-testid="export-dialog">
         <DialogHeader>
           <DialogTitle>Export</DialogTitle>
-          <DialogDescription>Renders in your browser. Nothing is uploaded.</DialogDescription>
+          <DialogDescription>
+            {cloud
+              ? 'Renders on our servers from your saved project. You can close this and keep working.'
+              : 'Renders in your browser. Nothing is uploaded.'}
+          </DialogDescription>
         </DialogHeader>
 
-        {phase.kind === 'done' ? (
+        {phase.kind === 'cloud' ? (
+          <CloudStatus id={phase.id} onClose={() => close(false)} />
+        ) : phase.kind === 'done' ? (
           <div className="flex flex-col items-center gap-3 py-6 text-center">
             <CheckCircle2 className="size-10 text-success" />
             <p className="font-medium">Export ready</p>
@@ -158,6 +217,45 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
           </div>
         ) : (
           <div className="flex flex-col gap-5">
+            <div className="grid gap-2">
+              <span className="text-sm font-medium">Render on</span>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Render on">
+                {(
+                  [
+                    { id: 'device', label: 'This device', Icon: Laptop },
+                    { id: 'cloud', label: 'Cloud', Icon: Cloud },
+                  ] as const
+                ).map(({ id, label, Icon }) => (
+                  <Button
+                    key={id}
+                    type="button"
+                    variant="outline"
+                    role="radio"
+                    aria-checked={where === id}
+                    disabled={phase.kind === 'running' || (id === 'cloud' && !!cloudBlocked)}
+                    title={id === 'cloud' ? (cloudBlocked ?? undefined) : undefined}
+                    className={cn(where === id && 'border-primary/50 bg-primary/10 text-primary-text')}
+                    onClick={() => {
+                      setWhere(id)
+                      if (id === 'cloud' && (format === 'gif' || format === 'audio')) {
+                        if (format === 'gif') setFps(String(doc.canvas.fps))
+                        setFormat('mp4')
+                      }
+                    }}
+                  >
+                    <Icon />
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              <span className="text-xs text-muted-foreground" data-testid="render-on-note">
+                {cloudBlocked && plan.cloudRender === false
+                  ? 'Cloud render (for long videos and slow devices) is part of Pro and Team.'
+                  : cloud
+                    ? 'Best for long videos, 4K, or phones. We’ll notify you when the file is ready to download.'
+                    : 'Fastest for short videos on a recent computer.'}
+              </span>
+            </div>
             <div className="grid gap-2">
               <Label htmlFor="export-name">File name</Label>
               <Input
@@ -229,7 +327,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                   </SelectTrigger>
                   <SelectContent>
                     {FORMATS.map((f) => (
-                      <SelectItem key={f.id} value={f.id}>
+                      <SelectItem key={f.id} value={f.id} disabled={cloud && (f.id === 'gif' || f.id === 'audio')}>
                         {f.label}
                       </SelectItem>
                     ))}
@@ -283,6 +381,9 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                 </div>
               </div>
             )}
+            {phase.kind === 'idle' && (
+              <RecentCloudRenders projectId={doc.id} onOpen={(id) => setPhase({ kind: 'cloud', id })} />
+            )}
             {phase.kind === 'running' && (
               <div className="flex flex-col gap-2" data-testid="export-progress">
                 <div className="flex items-center justify-between text-sm">
@@ -301,7 +402,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
           </div>
         )}
 
-        {phase.kind !== 'done' && (
+        {phase.kind !== 'done' && phase.kind !== 'cloud' && (
           <DialogFooter>
             {phase.kind === 'running' ? (
               <Button variant="outline" onClick={() => abort.current?.abort()}>
@@ -313,7 +414,15 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                   Cancel
                 </Button>
                 <Button onClick={run} disabled={empty} data-testid="start-export">
-                  {empty ? 'Timeline is empty' : audioOnly ? 'Export audio' : gif ? 'Export GIF' : 'Export video'}
+                  {empty
+                    ? 'Timeline is empty'
+                    : cloud
+                      ? 'Render in the cloud'
+                      : audioOnly
+                        ? 'Export audio'
+                        : gif
+                          ? 'Export GIF'
+                          : 'Export video'}
                 </Button>
               </>
             )}
@@ -321,6 +430,103 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** This project's cloud renders from the last day, so a render started earlier is easy to find again. */
+function RecentCloudRenders({ projectId, onOpen }: { projectId: string; onOpen: (id: string) => void }) {
+  const { data } = useCloudRenders()
+  const recent = (data ?? [])
+    .filter((r) => r.projectId === projectId && Date.now() - r.createdAt < 86_400_000)
+    .slice(0, 3)
+  if (!recent.length) return null
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="recent-cloud-renders">
+      <span className="text-sm font-medium">Cloud renders</span>
+      {recent.map((r) => (
+        <button
+          key={r.id}
+          type="button"
+          onClick={() => onOpen(r.id)}
+          className="flex items-center gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-accent"
+        >
+          <Cloud className="size-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1 truncate">{r.fileName}</span>
+          <span className="text-xs text-muted-foreground">
+            {r.status === 'done'
+              ? formatSize(r.size)
+              : r.status === 'queued' || r.status === 'running'
+                ? `${Math.round(r.progress * 100)}%`
+                : r.status === 'cancelled'
+                  ? 'Cancelled'
+                  : 'Failed'}
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Live status of a cloud render, polled from the server. */
+function CloudStatus({ id, onClose }: { id: string; onClose: () => void }) {
+  const { data } = useCloudRenders()
+  const cancel = useCancelRender()
+  const r = data?.find((x) => x.id === id)
+  if (!r)
+    return (
+      <div className="grid place-items-center py-8">
+        <Loader2 className="size-5 animate-spin text-muted-foreground" />
+      </div>
+    )
+  return (
+    <div className="flex flex-col gap-4" data-testid="cloud-render" data-status={r.status} data-render-id={r.id}>
+      {r.status === 'done' ? (
+        <div className="flex flex-col items-center gap-3 py-4 text-center">
+          <CheckCircle2 className="size-10 text-success" />
+          <p className="font-medium">Cloud render ready</p>
+          <p className="text-sm text-muted-foreground" data-testid="cloud-render-result">
+            {r.fileName} · {formatSize(r.size)}
+          </p>
+          <Button asChild>
+            <a href={renderFileUrl(r)} download={r.fileName} data-testid="cloud-download">
+              <Download />
+              Download
+            </a>
+          </Button>
+          <p className="text-xs text-muted-foreground">Kept for 7 days. It’s also in Activity.</p>
+        </div>
+      ) : r.status === 'error' || r.status === 'cancelled' ? (
+        <div className="flex flex-col items-center gap-3 py-4 text-center">
+          <XCircle className="size-10 text-destructive" />
+          <p className="font-medium">{r.status === 'cancelled' ? 'Cloud render cancelled' : 'Cloud render failed'}</p>
+          {r.error && <p className="text-sm text-muted-foreground">{r.error}</p>}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2 py-2" data-testid="cloud-progress">
+          <div className="flex items-center justify-between text-sm">
+            <span className="flex items-center gap-2">
+              <Loader2 className="size-4 animate-spin" />
+              {r.stage}…
+            </span>
+            <span className="font-mono">{Math.round(r.progress * 100)}%</span>
+          </div>
+          <Progress aria-label="Cloud render progress" value={r.progress * 100} />
+          <span className="text-xs text-muted-foreground">
+            You can close this window or leave the editor. We’ll notify you when it’s ready.
+          </span>
+        </div>
+      )}
+      <DialogFooter>
+        {(r.status === 'queued' || r.status === 'running') && (
+          <Button variant="outline" onClick={() => cancel.mutate(r.id)} disabled={cancel.isPending}>
+            Cancel render
+          </Button>
+        )}
+        <Button variant={r.status === 'done' ? 'outline' : 'default'} onClick={onClose}>
+          Close
+        </Button>
+      </DialogFooter>
+    </div>
   )
 }
 
