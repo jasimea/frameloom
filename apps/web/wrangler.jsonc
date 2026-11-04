@@ -3,7 +3,7 @@
   "name": "frameloom",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "@tanstack/react-start/server-entry",
+  "main": "src/server.ts",
   "observability": { "enabled": true },
   "vars": {
     "APP_URL": "http://localhost:3000"
@@ -16,5 +16,15 @@
       "migrations_dir": "drizzle"
     }
   ],
-  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "frameloom-media" }]
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "frameloom-media" }],
+  // Per-key request limits (period must be 10 or 60 seconds). See src/server/limits.server.ts.
+  "ratelimits": [
+    { "name": "AUTH_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "SIGNUP_LIMITER", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } },
+    { "name": "AI_LIMITER", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } },
+    { "name": "UPLOAD_LIMITER", "namespace_id": "1004", "simple": { "limit": 120, "period": 60 } },
+    { "name": "GUEST_LIMITER", "namespace_id": "1005", "simple": { "limit": 20, "period": 60 } }
+  ],
+  // Daily housekeeping: empty old trash, drop expired sessions/invites/links (src/server/maintenance.server.ts).
+  "triggers": { "crons": ["17 3 * * *"] }
 }

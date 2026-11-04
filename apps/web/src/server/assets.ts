@@ -8,6 +8,7 @@ import { projectAccess } from './access.server'
 import { storageUsed } from './account.server'
 import { createDb, schema } from './db'
 import { HttpError, requireActor, requireRole } from './guard'
+import { rateLimit } from './limits.server'
 
 export const PART_SIZE = 10 * 1024 * 1024
 const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'file'
@@ -36,6 +37,7 @@ export const createAssetUpload = createServerFn({ method: 'POST' })
   )
   .handler(async ({ data }) => {
     const actor = await requireActor()
+    await rateLimit('upload', actor.userId)
     // Library uploads need edit rights; uploads into a project are checked by projectAccess below.
     if (!data.projectId) requireRole(actor, 'editor')
     const { userId } = actor

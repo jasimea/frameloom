@@ -1,8 +1,10 @@
 import { env } from 'cloudflare:workers'
 import type { z } from 'zod'
+import { UNTRUSTED_RULE, untrusted } from '@/lib/prompt-safety'
 import { availableModels, getAiSettings, mockAllowed, monthUsage, recordUsage } from './ai.server'
 import type { Actor } from './guard'
 import { HttpError } from './guard'
+import { rateLimit } from './limits.server'
 import { extractJson } from './util'
 
 /**
@@ -47,11 +49,12 @@ export async function completeJson<T>(o: CompleteOptions<T>): Promise<T> {
   const usage = await monthUsage(o.actor.workspaceId)
   if (usage.costMicros >= settings.monthlyLimitCents * 10_000)
     throw new HttpError(402, 'Your workspace reached its monthly AI spending limit.')
+  await rateLimit('ai', o.actor.userId)
 
   const ep = endpoint(settings.assistantModel, useMock, o.origin)
   const messages: { role: string; content: string }[] = [
-    { role: 'system', content: `TASK: ${o.task}\n${o.system}\nReply with JSON only, no prose.` },
-    { role: 'user', content: o.user },
+    { role: 'system', content: `TASK: ${o.task}\n${o.system}\n${UNTRUSTED_RULE}\nReply with JSON only, no prose.` },
+    { role: 'user', content: untrusted(o.user, o.task) },
   ]
   let lastError = 'The AI reply was not valid'
   for (let attempt = 0; attempt < 2; attempt++) {

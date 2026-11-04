@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { unwrapUntrusted } from '@/lib/prompt-safety'
 import { mockAllowed } from '@/server/ai.server'
 
 /**
@@ -189,7 +190,7 @@ export const Route = createFileRoute('/api/ai/mock/v1/chat/completions')({
             .filter((m) => m.role === 'system')
             .map(text)
             .join('\n')
-          const user = text(msgs.filter((m) => m.role === 'user').at(-1) ?? { role: 'user' })
+          const user = unwrapUntrusted(text(msgs.filter((m) => m.role === 'user').at(-1) ?? { role: 'user' }))
           return Response.json({
             id: `gen-mock-${Date.now()}`,
             object: 'chat.completion',

@@ -1,11 +1,13 @@
 import { env } from 'cloudflare:workers'
 import { type Project, parseProject } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
+import { getRequestHeader } from '@tanstack/react-start/server'
 import { and, asc, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { projectAccess } from './access.server'
 import { createDb, schema } from './db'
 import { HttpError, requireActor } from './guard'
+import { rateLimit } from './limits.server'
 import { deliverWebhooks, notify } from './notify.server'
 import { docKey } from './projects.server'
 import { reviewByToken } from './review.server'
@@ -150,6 +152,7 @@ export const addReviewComment = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { link, project } = await reviewByToken(data.token)
     if (!link.allowComments) throw new HttpError(403, 'Comments are turned off for this link')
+    await rateLimit('guest', `${getRequestHeader('cf-connecting-ip') ?? 'local'}:${link.id}`)
     const db = createDb(env.DB)
     const recent = await db
       .select({ createdAt: schema.comment.createdAt })

@@ -7,6 +7,7 @@ import { createDb, schema } from '@/server/db'
 import { HttpError, requireActor } from '@/server/guard'
 import { handle, parseRange } from '@/server/http'
 import { reviewByToken } from '@/server/review.server'
+import { matchesKind, SNIFF_BYTES, safeMediaType } from '@/server/sniff'
 
 const completeBody = z.object({
   uploadId: z.string(),
@@ -45,7 +46,10 @@ export const Route = createFileRoute('/api/media/$assetId')({
           const obj = await env.MEDIA.get(a.r2Key, range ? { range } : undefined)
           if (!obj) throw new HttpError(404, 'File missing')
           const headers = new Headers({
-            'content-type': a.mime,
+            // Never trust the stored type for anything executable; sandbox the response either way.
+            'content-type': safeMediaType(a.mime),
+            'content-security-policy': "default-src 'none'; sandbox",
+            'content-disposition': 'inline',
             'accept-ranges': 'bytes',
             'cache-control': 'private, max-age=31536000, immutable',
             etag: head.httpEtag,
@@ -83,9 +87,19 @@ export const Route = createFileRoute('/api/media/$assetId')({
           if (!body.success || body.data.uploadId !== a.uploadId) throw new HttpError(400, 'Bad completion request')
           const mpu = env.MEDIA.resumeMultipartUpload(a.r2Key, body.data.uploadId)
           await mpu.complete(body.data.parts.sort((x, y) => x.partNumber - y.partNumber))
-          await createDb(env.DB)
+          const db = createDb(env.DB)
+          // Check what was actually uploaded, not what the browser said it was.
+          const headObj = await env.MEDIA.get(a.r2Key, { range: { offset: 0, length: SNIFF_BYTES } })
+          const bytes = headObj ? new Uint8Array(await headObj.arrayBuffer()) : new Uint8Array()
+          const sniffed = matchesKind(bytes, a.kind as 'video' | 'audio' | 'image')
+          if (!sniffed) {
+            await env.MEDIA.delete(a.r2Key)
+            await db.delete(schema.asset).where(eq(schema.asset.id, a.id))
+            throw new HttpError(415, `${a.name} isn’t a video, audio or image file we can use.`)
+          }
+          await db
             .update(schema.asset)
-            .set({ status: 'ready', uploadId: null })
+            .set({ status: 'ready', uploadId: null, mime: safeMediaType(a.mime) === a.mime ? a.mime : sniffed.mime })
             .where(eq(schema.asset.id, a.id))
           return Response.json({ ok: true })
         }),

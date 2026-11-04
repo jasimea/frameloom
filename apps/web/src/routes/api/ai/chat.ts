@@ -10,9 +10,11 @@ import { openaiCompatibleText } from '@tanstack/ai-openai/compatible'
 import { createOpenRouterText } from '@tanstack/ai-openrouter'
 import { createFileRoute } from '@tanstack/react-router'
 import { editorToolDefs, type OpenRouterModel, SYSTEM_PROMPT } from '@/features/assistant/tools'
+import { UNTRUSTED_RULE, untrusted } from '@/lib/prompt-safety'
 import { availableModels, getAiSettings, mockAllowed, monthUsage, recordUsage } from '@/server/ai.server'
 import { HttpError, requireEditor } from '@/server/guard'
 import { handle } from '@/server/http'
+import { rateLimit } from '@/server/limits.server'
 
 const MAX_CONTEXT = 24_000
 
@@ -22,6 +24,7 @@ export const Route = createFileRoute('/api/ai/chat')({
       POST: ({ request }) =>
         handle(async () => {
           const actor = await requireEditor(request)
+          await rateLimit('ai', actor.userId)
           const params = await chatParamsFromRequestBody(await request.json())
           const props = params.forwardedProps as { context?: string; model?: string; mock?: boolean }
           const settings = await getAiSettings(actor.workspaceId)
@@ -90,8 +93,8 @@ export const Route = createFileRoute('/api/ai/chat')({
             ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
             ...(params.resume ? { resume: params.resume } : {}),
             systemPrompts: [
-              SYSTEM_PROMPT,
-              `Current project:\n${(props.context ?? '(no context)').slice(0, MAX_CONTEXT)}`,
+              `${SYSTEM_PROMPT}\n\n${UNTRUSTED_RULE}`,
+              `Current project:\n${untrusted((props.context ?? '(no context)').slice(0, MAX_CONTEXT), 'project')}`,
             ],
             tools: [...editorToolDefs],
             agentLoopStrategy: maxIterations(8),

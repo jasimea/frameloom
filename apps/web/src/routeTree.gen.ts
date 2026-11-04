@@ -42,6 +42,7 @@ import { Route as AppSettingsUsageRouteImport } from './routes/_app/settings/usa
 import { Route as AppSettingsWorkspaceRouteImport } from './routes/_app/settings/workspace'
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiDevMaintenanceRouteImport } from './routes/api/dev/maintenance'
 import { Route as ApiDevPlanRouteImport } from './routes/api/dev/plan'
 import { Route as ApiDevWebhookSinkRouteImport } from './routes/api/dev/webhook-sink'
 import { Route as ApiMediaAssetIdRouteImport } from './routes/api/media/$assetId'
@@ -214,6 +215,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDevMaintenanceRoute = ApiDevMaintenanceRouteImport.update({
+  id: '/api/dev/maintenance',
+  path: '/api/dev/maintenance',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDevPlanRoute = ApiDevPlanRouteImport.update({
   id: '/api/dev/plan',
   path: '/api/dev/plan',
@@ -278,6 +284,7 @@ export interface FileRoutesByFullPath {
   '/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
   '/api/dev/plan': typeof ApiDevPlanRoute
   '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
@@ -317,6 +324,7 @@ export interface FileRoutesByTo {
   '/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
   '/api/dev/plan': typeof ApiDevPlanRoute
   '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
@@ -359,6 +367,7 @@ export interface FileRoutesById {
   '/_app/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
   '/api/dev/plan': typeof ApiDevPlanRoute
   '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
@@ -401,6 +410,7 @@ export interface FileRouteTypes {
     | '/settings/workspace'
     | '/api/ai/chat'
     | '/api/auth/$'
+    | '/api/dev/maintenance'
     | '/api/dev/plan'
     | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
@@ -440,6 +450,7 @@ export interface FileRouteTypes {
     | '/settings/workspace'
     | '/api/ai/chat'
     | '/api/auth/$'
+    | '/api/dev/maintenance'
     | '/api/dev/plan'
     | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
@@ -481,6 +492,7 @@ export interface FileRouteTypes {
     | '/_app/settings/workspace'
     | '/api/ai/chat'
     | '/api/auth/$'
+    | '/api/dev/maintenance'
     | '/api/dev/plan'
     | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
@@ -500,6 +512,7 @@ export interface RootRouteChildren {
   ReviewTokenRoute: typeof ReviewTokenRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiDevMaintenanceRoute: typeof ApiDevMaintenanceRoute
   ApiDevPlanRoute: typeof ApiDevPlanRoute
   ApiDevWebhookSinkRoute: typeof ApiDevWebhookSinkRoute
   ApiMediaAssetIdRoute: typeof ApiMediaAssetIdRoute
@@ -741,6 +754,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/dev/maintenance': {
+      id: '/api/dev/maintenance'
+      path: '/api/dev/maintenance'
+      fullPath: '/api/dev/maintenance'
+      preLoaderRoute: typeof ApiDevMaintenanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/dev/plan': {
       id: '/api/dev/plan'
       path: '/api/dev/plan'
@@ -862,6 +882,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReviewTokenRoute: ReviewTokenRoute,
   ApiAiChatRoute: ApiAiChatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiDevMaintenanceRoute: ApiDevMaintenanceRoute,
   ApiDevPlanRoute: ApiDevPlanRoute,
   ApiDevWebhookSinkRoute: ApiDevWebhookSinkRoute,
   ApiMediaAssetIdRoute: ApiMediaAssetIdRoute,

@@ -1,16 +1,17 @@
 import { env } from 'cloudflare:workers'
 import { ASPECTS, emptyProject, type Project, parseProject } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
-import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, lt, ne } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { type ProjectAccess, projectAccess, sharedProjectIds, syncAssetUsage } from './access.server'
 import { createDb, schema } from './db'
 import { HttpError, requireActor, requireEditor } from './guard'
+import { purgeTrash } from './maintenance.server'
 import { deliverWebhooks, notify } from './notify.server'
 import { docKey, folderIn, insertProject } from './projects.server'
 import { uid } from './util'
 
-export const TRASH_DAYS = 30
+export { TRASH_DAYS } from '@/lib/retention'
 
 export type ProjectSummary = {
   id: string
@@ -66,7 +67,7 @@ export const listProjects = createServerFn({ method: 'GET' })
     const { workspaceId } = await requireActor()
     const db = createDb(env.DB)
     const o = data ?? {}
-    if (o.trash) await purgeExpired(workspaceId)
+    if (o.trash) await purgeTrash(workspaceId)
     const where = [
       eq(schema.project.workspaceId, workspaceId),
       o.trash ? isNotNull(schema.project.deletedAt) : isNull(schema.project.deletedAt),
@@ -90,24 +91,6 @@ export const listProjects = createServerFn({ method: 'GET' })
       .limit(500)
     return rows.map(toSummary)
   })
-
-/** Permanently remove projects that have been in the trash longer than TRASH_DAYS. */
-async function purgeExpired(workspaceId: string) {
-  const db = createDb(env.DB)
-  const cutoff = new Date(Date.now() - TRASH_DAYS * 86_400_000)
-  const old = await db
-    .select({ id: schema.project.id })
-    .from(schema.project)
-    .where(and(eq(schema.project.workspaceId, workspaceId), lt(schema.project.deletedAt, cutoff)))
-  if (!old.length) return
-  await env.MEDIA.delete(old.map((p) => docKey(p.id)))
-  await db.delete(schema.project).where(
-    inArray(
-      schema.project.id,
-      old.map((p) => p.id),
-    ),
-  )
-}
 
 export const createProject = createServerFn({ method: 'POST' })
   .validator(

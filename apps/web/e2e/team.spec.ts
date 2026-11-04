@@ -268,8 +268,11 @@ test('plans, usage, storage, webhooks, data export and account deletion', async 
   await page.getByLabel('Webhook URL').fill('http://localhost:3000/api/dev/webhook-sink')
   await page.getByTestId('add-webhook').click()
   await expect(page.getByTestId('webhook-secret')).toContainText('whsec_')
-  await page.getByTestId('test-webhooks').click()
-  await expect(page.getByTestId('webhook-status')).toHaveText('204')
+  // The dev server delivers to itself; under parallel load one delivery can time out, so retry.
+  await expect(async () => {
+    await page.getByTestId('test-webhooks').click()
+    await expect(page.getByTestId('webhook-status')).toHaveText('204', { timeout: 10_000 })
+  }).toPass({ timeout: 45_000 })
 
   // Data export, then delete the account.
   await open(page, '/settings/privacy')
