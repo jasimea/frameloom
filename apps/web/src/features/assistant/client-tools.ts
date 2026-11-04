@@ -32,6 +32,7 @@ import { clientTools } from '@tanstack/ai-client'
 import type { Draft } from 'immer'
 import type { EditorController } from '@/features/editor/controller'
 import {
+  addBrollDef,
   addCaptionsDef,
   addEffectDef,
   addFadeDef,
@@ -575,6 +576,22 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
         })
         ed.select([])
         return ok(`Deleted ${plural(ids.length, 'clip')}`)
+      }),
+    ),
+    addBrollDef.client(
+      after(async ({ max = 4 }) => {
+        const mock = (() => {
+          try {
+            return localStorage.getItem('frameloom:ai') === 'mock'
+          } catch {
+            return false
+          }
+        })()
+        const r = await asAi(() => ed.addBroll(max, mock))
+        if ('error' in r && r.error) return fail(r.error)
+        return r.added
+          ? ok(`Added ${plural(r.added, 'B-roll clip')} from the library`)
+          : fail('No free spots for B-roll')
       }),
     ),
   )

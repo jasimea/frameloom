@@ -918,6 +918,10 @@ function drawSticker(ctx: Ctx2D, env: Env, clip: StickerClip) {
 }
 
 // ── Captions ─────────────────────────────────────────────────────
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/
+/** True when text is written right to left (Hebrew, Arabic, Urdu, Persian…). */
+export const isRtlText = (s: string) => RTL.test(s)
+
 /** Layout of caption words into centred lines (project coordinates, relative to the caption centre). */
 export function captionLayout(ctx: Ctx2D, project: Project, clip: CaptionClip) {
   const st = project.captionStyle
@@ -986,15 +990,18 @@ function drawCaption(ctx: Ctx2D, project: Project, clip: CaptionClip, t: number,
     })
   }
 
+  // Right-to-left scripts (Arabic, Urdu, Hebrew…) are laid out from the right, word by word.
+  const rtl = clip.words.some((w) => isRtlText(w.text))
   let idx = 0
   L.lines.forEach((line, li) => {
-    let x = -line.width / 2
+    let cursor = 0
     const y = -L.height / 2 + li * L.lineH + L.lineH / 2
     for (const w of line.words) {
       const i = idx++
+      const x = rtl ? line.width / 2 - cursor - w.width : -line.width / 2 + cursor
       const isActive = i === active
       if (st.preset === 'typewriter' && i > spokenUpTo) {
-        x += w.width + L.space
+        cursor += w.width + L.space
         continue
       }
       if (st.preset === 'bold-pop' && isActive) {
@@ -1026,7 +1033,7 @@ function drawCaption(ctx: Ctx2D, project: Project, clip: CaptionClip, t: number,
       ctx.shadowColor = 'transparent'
       ctx.shadowBlur = 0
       ctx.shadowOffsetY = 0
-      x += w.width + L.space
+      cursor += w.width + L.space
     }
   })
   ctx.restore()

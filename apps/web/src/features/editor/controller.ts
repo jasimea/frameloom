@@ -559,6 +559,72 @@ export class EditorController {
     return changes
   }
 
+  /**
+   * B-roll from the library: the AI picks moments in the transcript that a library clip or image
+   * illustrates, and they're laid over the main video (muted, cover-fit, quick fades).
+   */
+  async addBroll(max = 4, mock = false) {
+    const words = this.words()
+    if (!words.length)
+      return { error: 'Add captions or a transcript first, so the AI knows what is said when.' as const }
+    const phrases: { s: number; e: number; t: string }[] = []
+    let cur: typeof words = []
+    const flush = () => {
+      if (cur.length)
+        phrases.push({ s: cur[0]!.start / 1e6, e: cur.at(-1)!.end / 1e6, t: cur.map((w) => w.text).join(' ') })
+      cur = []
+    }
+    for (const w of words) {
+      cur.push(w)
+      if (/[.!?]$/.test(w.text) || cur.length >= 14) flush()
+    }
+    flush()
+    const { pickBroll } = await import('@/server/ai-tools')
+    const { getLibraryAssets } = await import('@/server/library')
+    const { picks } = await pickBroll({ data: { phrases, max, mock } })
+    if (!picks.length) return { error: 'No library media matched what is being said. Tag your clips to help.' as const }
+    const assets = await getLibraryAssets({ data: { ids: [...new Set(picks.map((p) => p.assetId))] } })
+    const total = projectDuration(this.doc)
+    let added = 0
+    this.edit(`Add ${picks.length} B-roll`, (d) => {
+      this.adopt(assets, d)
+      let track = d.tracks.find((t) => t.name === 'B-roll')
+      if (!track) {
+        track = {
+          id: newId('trk'),
+          kind: 'overlay',
+          name: 'B-roll',
+          muted: false,
+          hidden: false,
+          locked: false,
+          clips: [],
+        }
+        const at = d.tracks.findIndex((t) => t.kind !== 'video')
+        d.tracks.splice(at < 0 ? d.tracks.length : at, 0, track)
+      }
+      for (const p of picks) {
+        const a = d.assets[p.assetId]
+        if (!a) continue
+        const start = Math.max(0, Math.round(p.start * 1e6))
+        const len = Math.min(Math.round((p.end - p.start) * 1e6), total - start, a.kind === 'image' ? 6e6 : a.duration)
+        if (len < 500_000 || !cmd.isFree(track, start, len)) continue
+        const id = cmd.insertAsset(d, a.id, { at: start, trackId: track.id, overlay: true })
+        const c = cmd.findClip(d, id)!.clip
+        if (c.type !== 'media') continue
+        c.duration = len
+        c.fill = true
+        c.muted = true
+        c.transform = { ...c.transform, scale: 1 }
+        c.fadeIn = Math.min(200_000, len / 4)
+        c.fadeOut = Math.min(200_000, len / 4)
+        c.name = `B-roll: ${a.name}`
+        added++
+      }
+    })
+    this.afterAdopt(assets)
+    return { added }
+  }
+
   // ── Creative (phase 4) ──────────────────────────────────────────
   /** Set while an assistant tool runs, so its edits are labelled as AI changes. */
   aiActive = false

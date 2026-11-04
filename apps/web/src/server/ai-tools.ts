@@ -1,0 +1,398 @@
+import { env } from 'cloudflare:workers'
+import { type Asset, parseProject } from '@frameloom/schema'
+import { createServerFn } from '@tanstack/react-start'
+import { getRequestUrl } from '@tanstack/react-start/server'
+import { and, eq, inArray } from 'drizzle-orm'
+import { z } from 'zod'
+import { mockAllowed } from './ai.server'
+import { createDb, schema } from './db'
+import { HttpError, requireActor } from './guard'
+import { aiServices, completeJson } from './llm.server'
+import { insertProject } from './projects.server'
+import { uid } from './util'
+
+/**
+ * Server side of the AI tools. Heavy media work (transcription, face tracking, rendering) runs in
+ * the browser; these functions do the language work and storage.
+ */
+
+const origin = () => new URL(getRequestUrl()).origin
+const phrase = z.object({ s: z.number(), e: z.number(), t: z.string() })
+type Phrase = z.infer<typeof phrase>
+
+const fmt = (sec: number) => sec.toFixed(1)
+/** Transcript lines "[12.0-15.4] text", split into windows that fit a model's context comfortably. */
+function windows(phrases: Phrase[], maxChars = 16_000) {
+  const out: Phrase[][] = []
+  let cur: Phrase[] = []
+  let len = 0
+  for (const p of phrases) {
+    const line = `[${fmt(p.s)}-${fmt(p.e)}] ${p.t}\n`
+    if (len + line.length > maxChars && cur.length) {
+      out.push(cur)
+      cur = []
+      len = 0
+    }
+    cur.push(p)
+    len += line.length
+  }
+  if (cur.length) out.push(cur)
+  return out
+}
+const lines = (ps: Phrase[]) => ps.map((p) => `[${fmt(p.s)}-${fmt(p.e)}] ${p.t}`).join('\n')
+
+export const aiCapabilities = createServerFn({ method: 'GET' }).handler(async () => {
+  await requireActor()
+  return aiServices()
+})
+
+// ── Long video → shorts ──────────────────────────────────────────
+const Highlight = z.object({
+  start: z.coerce.number(),
+  end: z.coerce.number(),
+  title: z.string().min(1).max(120),
+  hook: z.string().max(200).default(''),
+  score: z.coerce.number().min(0).max(100),
+  reason: z.string().max(400).default(''),
+})
+export type Highlight = z.infer<typeof Highlight>
+
+export const findHighlights = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      phrases: z.array(phrase).min(1).max(5000),
+      count: z.number().int().min(1).max(10),
+      minSec: z.number().min(5).max(120),
+      maxSec: z.number().min(10).max(180),
+      mock: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }): Promise<Highlight[]> => {
+    const actor = await requireActor()
+    const found: Highlight[] = []
+    if (data.phrases.at(-1)!.e < data.minSec)
+      throw new HttpError(400, `The video is shorter than ${data.minSec} seconds. Pick a shorter length.`)
+    for (const win of windows(data.phrases)) {
+      const r = await completeJson({
+        actor,
+        feature: 'shorts',
+        task: 'highlights',
+        mock: data.mock,
+        origin: origin(),
+        system: `You are a short-form video editor. From a timestamped transcript of a long recording, pick the moments that work best as standalone vertical shorts (TikTok, Reels, Shorts).
+A good short: a strong hook in the first seconds, one complete idea, a payoff, no dangling references to earlier context.
+Each short must be between ${data.minSec} and ${data.maxSec} seconds and use the transcript's own start/end times (seconds).
+Return {"highlights":[{"start":number,"end":number,"title":"catchy on-screen title, max 8 words","hook":"the opening line","score":0-100 virality,"reason":"why it works"}]} with up to ${data.count} items, best first.`,
+        user: lines(win),
+        schema: z.object({ highlights: z.array(Highlight).max(20) }),
+      })
+      found.push(...r.highlights)
+    }
+    // Models are loose with lengths: clamp each pick into [minSec, maxSec] instead of dropping it,
+    // then keep the best non-overlapping ones.
+    const total = data.phrases.at(-1)!.e
+    const valid = found
+      .filter((h) => Number.isFinite(h.start) && Number.isFinite(h.end) && h.start < total)
+      .map((h) => {
+        const start = Math.max(0, Math.min(h.start, total - data.minSec))
+        const len = Math.max(data.minSec, Math.min(data.maxSec, Math.max(h.end, start) - start))
+        return { ...h, start, end: Math.min(total, start + len) }
+      })
+      .sort((a, b) => b.score - a.score)
+    const out: Highlight[] = []
+    for (const h of valid) {
+      if (out.some((o) => Math.min(o.end, h.end) - Math.max(o.start, h.start) > 0.3 * (h.end - h.start))) continue
+      out.push(h)
+      if (out.length >= data.count) break
+    }
+    return out
+  })
+
+// ── Script → video ────────────────────────────────────────────────
+const Scene = z.object({
+  title: z.string().max(80).default(''),
+  narration: z.string().max(600),
+  visual: z.string().max(200).default(''),
+  seconds: z.coerce.number().min(1).max(30),
+})
+export type Scene = z.infer<typeof Scene>
+
+export const writeScript = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      prompt: z.string().trim().min(3).max(2000),
+      seconds: z.number().int().min(10).max(180),
+      voice: z.string().max(1000).optional(),
+      mock: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const actor = await requireActor()
+    const r = await completeJson({
+      actor,
+      feature: 'script',
+      task: 'script',
+      mock: data.mock,
+      origin: origin(),
+      temperature: 0.7,
+      system: `You write scripts for short social videos. Write a ${data.seconds}-second video as 3–8 scenes.
+Each scene: an on-screen title (max 6 words, may be empty), the narration (spoken, ~2.5 words per second of the scene), a visual (2–4 search keywords for footage) and its length in seconds. Scene lengths add up to about ${data.seconds}.
+Open with a hook; end with a clear call to action.${data.voice ? `\nBrand voice: ${data.voice}` : ''}
+Return {"title":"video title","scenes":[{"title":"","narration":"","visual":"","seconds":number}]}.`,
+      user: data.prompt,
+      schema: z.object({ title: z.string().max(120).default('Untitled video'), scenes: z.array(Scene).min(1).max(12) }),
+    })
+    return r
+  })
+
+// ── Translation ───────────────────────────────────────────────────
+export const translateLines = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      lines: z.array(z.string().max(500)).min(1).max(1500),
+      target: z.string().min(2).max(40),
+      mock: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const actor = await requireActor()
+    const out: string[] = []
+    for (let i = 0; i < data.lines.length; i += 60) {
+      const chunk = data.lines.slice(i, i + 60)
+      const r = await completeJson({
+        actor,
+        feature: 'translate',
+        task: 'translate',
+        mock: data.mock,
+        origin: origin(),
+        temperature: 0.2,
+        system: `Translate subtitle lines into ${data.target}. Keep each line short and natural for subtitles, keep the meaning, keep the same number of lines in the same order.
+Return {"lines":["…"]} with exactly ${chunk.length} strings.`,
+        user: JSON.stringify(chunk),
+        schema: z.object({ lines: z.array(z.string()) }),
+      })
+      if (r.lines.length !== chunk.length)
+        throw new HttpError(502, 'The translation came back with a different number of lines')
+      out.push(...r.lines)
+    }
+    return { lines: out }
+  })
+
+// ── B-roll from the library ──────────────────────────────────────
+export const pickBroll = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      phrases: z.array(phrase).min(1).max(3000),
+      max: z.number().int().min(1).max(12),
+      mock: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const actor = await requireActor()
+    const rows = await createDb(env.DB)
+      .select()
+      .from(schema.asset)
+      .where(and(eq(schema.asset.workspaceId, actor.workspaceId), eq(schema.asset.status, 'ready')))
+    const candidates = rows.filter((r) => r.kind === 'video' || r.kind === 'image').slice(0, 150)
+    if (!candidates.length) return { picks: [] }
+    const library = candidates
+      .map((r) => `${r.id} | ${r.kind} | ${r.name} | tags: ${JSON.parse(r.tags || '[]').join(', ') || '-'}`)
+      .join('\n')
+    const r = await completeJson({
+      actor,
+      feature: 'broll',
+      task: 'broll',
+      mock: data.mock,
+      origin: origin(),
+      system: `You add B-roll to a talking video. Given its transcript and the media library, choose up to ${data.max} moments where a library clip or image illustrates what is being said. Only use ids from the library list. Each B-roll lasts 2–5 seconds inside the transcript times.
+Return {"picks":[{"start":number,"end":number,"assetId":"id","reason":"…"}]}.`,
+      user: `Library:\n${library}\n\nTranscript:\n${lines(data.phrases).slice(0, 16_000)}`,
+      schema: z.object({
+        picks: z.array(
+          z.object({
+            start: z.coerce.number(),
+            end: z.coerce.number(),
+            assetId: z.string(),
+            reason: z.string().max(300).default(''),
+          }),
+        ),
+      }),
+    })
+    const ids = new Set(candidates.map((c) => c.id))
+    return { picks: r.picks.filter((p) => ids.has(p.assetId) && p.end > p.start).slice(0, data.max) }
+  })
+
+// ── Post text & hashtags ─────────────────────────────────────────
+export const writePostText = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      title: z.string().max(200),
+      transcript: z.string().max(8000),
+      platform: z.enum(['tiktok', 'instagram', 'youtube', 'linkedin', 'x']),
+      voice: z.string().max(1000).optional(),
+      mock: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const actor = await requireActor()
+    return completeJson({
+      actor,
+      feature: 'post-text',
+      task: 'post',
+      mock: data.mock,
+      origin: origin(),
+      temperature: 0.7,
+      system: `Write the post text for a short video on ${data.platform}: a scroll-stopping first line, 1–3 short sentences, a call to action, and 3–8 relevant hashtags (without the # in the list).${data.voice ? `\nBrand voice: ${data.voice}` : ''}
+Return {"caption":"…","hashtags":["…"]}.`,
+      user: `Title: ${data.title}\nTranscript: ${data.transcript || '(no speech)'}`,
+      schema: z.object({ caption: z.string().max(2200), hashtags: z.array(z.string().max(60)).max(15) }),
+    })
+  })
+
+// ── Voice (text to speech) ───────────────────────────────────────
+/** A small WAV with one "syllable" bump per word (used only by the test provider). */
+function testSpeech(text: string) {
+  const rate = 16_000
+  const words = text.split(/\s+/).filter(Boolean)
+  const per = 0.36
+  const n = Math.max(1, Math.round((words.length * per + 0.3) * rate))
+  const pcm = new Int16Array(n)
+  words.forEach((_, i) => {
+    const s = Math.round((0.15 + i * per) * rate)
+    const len = Math.round(0.26 * rate)
+    for (let j = 0; j < len && s + j < n; j++)
+      pcm[s + j] = Math.round(Math.sin((2 * Math.PI * 180 * j) / rate) * Math.sin((Math.PI * j) / len) * 9000)
+  })
+  const data = new Uint8Array(pcm.buffer)
+  const h = new DataView(new ArrayBuffer(44))
+  const str = (o: number, v: string) => {
+    for (let i = 0; i < v.length; i++) h.setUint8(o + i, v.charCodeAt(i))
+  }
+  str(0, 'RIFF')
+  h.setUint32(4, 36 + data.length, true)
+  str(8, 'WAVEfmt ')
+  h.setUint32(16, 16, true)
+  h.setUint16(20, 1, true)
+  h.setUint16(22, 1, true)
+  h.setUint32(24, rate, true)
+  h.setUint32(28, rate * 2, true)
+  h.setUint16(32, 2, true)
+  h.setUint16(34, 16, true)
+  str(36, 'data')
+  h.setUint32(40, data.length, true)
+  const out = new Uint8Array(44 + data.length)
+  out.set(new Uint8Array(h.buffer), 0)
+  out.set(data, 44)
+  return { bytes: out, mime: 'audio/wav', ext: 'wav', duration: n / rate, words: words.length }
+}
+
+const DEFAULT_VOICE = 'EXAVITQu4vr4xnSDxMaL'
+
+/** Speak text with the configured voice provider and store it in the library. Returns the audio asset. */
+export const synthesizeSpeech = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      text: z.string().trim().min(1).max(4000),
+      name: z.string().max(120).default('Voiceover'),
+      voiceId: z.string().max(60).optional(),
+      language: z.string().max(10).optional(),
+      mock: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }): Promise<Asset> => {
+    const actor = await requireActor()
+    let audio: { bytes: Uint8Array; mime: string; ext: string; duration: number }
+    if (env.ELEVENLABS_API_KEY && !(data.mock && mockAllowed())) {
+      const res = await fetch(
+        `https://api.elevenlabs.io/v1/text-to-speech/${data.voiceId ?? DEFAULT_VOICE}?output_format=mp3_44100_128`,
+        {
+          method: 'POST',
+          headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'content-type': 'application/json', accept: 'audio/mpeg' },
+          body: JSON.stringify({
+            text: data.text,
+            model_id: 'eleven_multilingual_v2',
+            ...(data.language ? { language_code: data.language } : {}),
+          }),
+          signal: AbortSignal.timeout(90_000),
+        },
+      )
+      if (!res.ok) throw new HttpError(502, `The voice service answered ${res.status}`)
+      const bytes = new Uint8Array(await res.arrayBuffer())
+      // 128 kbps constant bitrate → duration from size.
+      audio = { bytes, mime: 'audio/mpeg', ext: 'mp3', duration: (bytes.length * 8) / 128_000 }
+    } else if (mockAllowed()) {
+      audio = testSpeech(data.text)
+    } else {
+      throw new HttpError(503, 'Voiceover needs a voice provider: add ELEVENLABS_API_KEY to the server.')
+    }
+    const id = `ast_${uid()}`
+    const name = `${data.name.replace(/[^\w .-]+/g, '').slice(0, 80) || 'voiceover'}.${audio.ext}`
+    const r2Key = `media/${actor.workspaceId}/${id}/${name}`
+    await env.MEDIA.put(r2Key, audio.bytes, { httpMetadata: { contentType: audio.mime } })
+    const durationUs = Math.round(audio.duration * 1e6)
+    await createDb(env.DB)
+      .insert(schema.asset)
+      .values({
+        id,
+        workspaceId: actor.workspaceId,
+        uploaderId: actor.userId,
+        kind: 'audio',
+        name,
+        mime: audio.mime,
+        size: audio.bytes.length,
+        durationUs,
+        hasAudio: true,
+        hasVideo: false,
+        r2Key,
+        status: 'ready',
+        tags: JSON.stringify(['voiceover', 'ai']),
+      })
+    return {
+      id,
+      kind: 'audio',
+      name,
+      mime: audio.mime,
+      size: audio.bytes.length,
+      duration: durationUs,
+      width: 0,
+      height: 0,
+      hasAudio: true,
+      hasVideo: false,
+    }
+  })
+
+// ── Projects built in the browser ────────────────────────────────
+/** Save a project document the browser assembled (shorts, script drafts, translations). */
+export const createProjectFromDoc = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      doc: z.unknown(),
+      folderId: z.string().nullable().optional(),
+      durationUs: z.number().int().nonnegative(),
+      thumbnail: z.string().max(80_000).nullable().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const { userId, workspaceId } = await requireActor()
+    const doc = parseProject(data.doc)
+    const ids = Object.keys(doc.assets)
+    if (ids.length) {
+      const own = await createDb(env.DB)
+        .select({ id: schema.asset.id })
+        .from(schema.asset)
+        .where(and(inArray(schema.asset.id, ids.slice(0, 90)), eq(schema.asset.workspaceId, workspaceId)))
+      if (own.length !== Math.min(ids.length, 90))
+        throw new HttpError(403, 'The project uses media from another workspace')
+    }
+    const id = uid()
+    doc.id = id
+    return insertProject({
+      id,
+      doc,
+      userId,
+      workspaceId,
+      folderId: data.folderId ?? null,
+      durationUs: data.durationUs,
+      thumbnail: data.thumbnail ?? null,
+    })
+  })

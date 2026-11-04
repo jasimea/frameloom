@@ -449,3 +449,13 @@ describe('brand kits', () => {
     expect(h.doc.tracks.find((t) => t.name === 'Watermark')!.clips).toHaveLength(1)
   })
 })
+
+describe('rtl captions', () => {
+  it('detects right-to-left text', async () => {
+    const { isRtlText } = await import('./render')
+    expect(isRtlText('الذي لا يخبرك')).toBe(true)
+    expect(isRtlText('یہ اردو ہے')).toBe(true)
+    expect(isRtlText('שלום')).toBe(true)
+    expect(isRtlText('Hello world')).toBe(false)
+  })
+})

@@ -86,6 +86,7 @@ export function planCalls(input: string, context = ''): Call[] {
     })
   if (/sticker|emoji/.test(s) && !/move (the )?sticker/.test(s))
     calls.push({ name: 'add_sticker', args: { sticker: '🔥', start_sec: 0, duration_sec: 2, position: 'top-right' } })
+  if (/b-?roll/.test(s)) calls.push({ name: 'add_broll', args: { max: 3 } })
   if (/\bbeat/.test(s)) calls.push({ name: 'sync_to_beat', args: { every_n_beats: 1 } })
   if (/duck|music.*under/.test(s)) calls.push({ name: 'duck_music', args: { level: 0.25 } })
   if (/reframe|follow (the )?(face|person|speaker)/.test(s)) calls.push({ name: 'smart_reframe', args: {} })
@@ -94,13 +95,114 @@ export function planCalls(input: string, context = ''): Call[] {
   return calls
 }
 
+/** Deterministic JSON answers for the one-shot AI tools (keyed on "TASK: <name>" in the system prompt). */
+export function mockTask(system: string, user: string): unknown {
+  const task = /TASK: (\w+)/.exec(system)?.[1]
+  const parseLines = (txt: string) =>
+    [...txt.matchAll(/^\[(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\] (.*)$/gm)].map((m) => ({
+      s: Number(m[1]),
+      e: Number(m[2]),
+      t: m[3]!,
+    }))
+  if (task === 'highlights') {
+    const min = Number(/between (\d+(?:\.\d+)?) and/.exec(system)?.[1] ?? 10)
+    const count = Number(/up to (\d+) items/.exec(system)?.[1] ?? 3)
+    const ps = parseLines(user)
+    const out: unknown[] = []
+    let i = 0
+    while (i < ps.length && out.length < count) {
+      const start = ps[i]!.s
+      let j = i
+      while (j < ps.length - 1 && ps[j]!.e - start < min) j++
+      if (ps[j]!.e - start >= min * 0.6)
+        out.push({
+          start,
+          end: ps[j]!.e,
+          title: `Moment ${out.length + 1}: ${ps[i]!.t.split(' ').slice(0, 4).join(' ')}`,
+          hook: ps[i]!.t,
+          score: 92 - out.length * 9,
+          reason: 'Clear hook and a complete thought.',
+        })
+      i = j + 1
+    }
+    return { highlights: out }
+  }
+  if (task === 'script') {
+    const secs = Number(/Write a (\d+)-second/.exec(system)?.[1] ?? 30)
+    const topic = user.split(/\s+/).slice(0, 6).join(' ')
+    const each = Math.round(secs / 3)
+    return {
+      title: `All about ${topic}`,
+      scenes: [
+        {
+          title: 'Wait for it',
+          narration: `Here is the one thing nobody tells you about ${topic}.`,
+          visual: 'clip',
+          seconds: each,
+        },
+        {
+          title: 'The secret',
+          narration: 'Start small, stay consistent, and measure what matters every week.',
+          visual: 'clip b',
+          seconds: each,
+        },
+        {
+          title: 'Try it today',
+          narration: 'Follow for more tips like this and share it with a friend.',
+          visual: 'still',
+          seconds: secs - 2 * each,
+        },
+      ],
+    }
+  }
+  if (task === 'translate') {
+    const target = /into ([^.\n]+)\./.exec(system)?.[1]?.trim() ?? 'xx'
+    const tag = target.slice(0, 2).toLowerCase()
+    return { lines: (JSON.parse(user) as string[]).map((l) => `[${tag}] ${l}`) }
+  }
+  if (task === 'broll') {
+    const ids = [...user.matchAll(/^(ast_[^ |]+) \|/gm)].map((m) => m[1]!)
+    const ps = parseLines(user)
+    return {
+      picks:
+        ids.length && ps.length
+          ? [{ start: ps[0]!.s + 0.5, end: ps[0]!.s + 2.5, assetId: ids[0], reason: 'Illustrates the opening.' }]
+          : [],
+    }
+  }
+  if (task === 'post') {
+    const title = /Title: (.*)/.exec(user)?.[1] ?? 'this video'
+    return { caption: `You need to see this: ${title}. Save it for later!`, hashtags: ['frameloom', 'tips', 'video'] }
+  }
+  return {}
+}
+
 export const Route = createFileRoute('/api/ai/mock/v1/chat/completions')({
   server: {
     handlers: {
       POST: async ({ request }) => {
         if (!mockAllowed()) return new Response('Not found', { status: 404 })
-        const body = (await request.json()) as { model: string; messages: Msg[] }
+        const body = (await request.json()) as { model: string; messages: Msg[]; stream?: boolean }
         const msgs = body.messages
+        if (body.stream === false) {
+          const system = msgs
+            .filter((m) => m.role === 'system')
+            .map(text)
+            .join('\n')
+          const user = text(msgs.filter((m) => m.role === 'user').at(-1) ?? { role: 'user' })
+          return Response.json({
+            id: `gen-mock-${Date.now()}`,
+            object: 'chat.completion',
+            choices: [
+              {
+                index: 0,
+                message: { role: 'assistant', content: JSON.stringify(mockTask(system, user)) },
+                finish_reason: 'stop',
+              },
+            ],
+            usage: { prompt_tokens: 200, completion_tokens: 80, cost: 0.0005 },
+          })
+        }
         const lastUser = msgs.map((m) => m.role).lastIndexOf('user')
         const after = msgs.slice(lastUser + 1)
         const toolResults = after.filter((m) => m.role === 'tool')

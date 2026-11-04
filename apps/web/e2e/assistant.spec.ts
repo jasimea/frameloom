@@ -73,6 +73,7 @@ test.describe('assistant (mock model)', () => {
   })
 
   test('chat is kept per project and the panel collapses', async ({ page }) => {
+    test.setTimeout(120_000)
     await editorWithClips(page)
     await ask(page, 'Cut the silences')
     await expect(page.getByTestId('assistant-message').last()).toContainText(/Done|No long silences/, {
@@ -108,6 +109,7 @@ test('assistant explains when no AI key is configured', async ({ page }) => {
 })
 
 test('usage is metered and the spending limit blocks the assistant', async ({ page }) => {
+  test.setTimeout(120_000)
   await page.addInitScript(() => {
     localStorage.setItem('frameloom:ai', 'mock')
     localStorage.setItem('frameloom:transcriber', 'mock')

@@ -8,3 +8,6 @@ AI_BASE_URL=
 AI_API_KEY=
 AI_MODEL=
 AI_MODEL_LABEL=
+
+# Optional: voiceover / dubbing (https://elevenlabs.io)
+ELEVENLABS_API_KEY=

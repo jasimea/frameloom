@@ -31,6 +31,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { aiMock as aiMockOn } from '@/features/ai-tools/common'
 import { cn } from '@/lib/utils'
 import { useDoc, useEditor, useUI } from './context'
 
@@ -287,6 +288,31 @@ export function Timeline() {
         </Button>
         <Button variant="ai" size="xs" onClick={() => ed.ui.setState({ panel: 'captions' })}>
           Auto captions
+        </Button>
+        <Button
+          variant="ai"
+          size="xs"
+          data-testid="add-broll"
+          className="hidden lg:inline-flex"
+          onClick={async () => {
+            const id = toast.loading('Finding B-roll in your library…')
+            try {
+              const r = await ed.addBroll(4, aiMockOn())
+              if ('error' in r) toast.error(r.error, { id })
+              else
+                toast.success(
+                  r.added ? `Added ${r.added} B-roll clip${r.added === 1 ? '' : 's'}` : 'No free spots for B-roll',
+                  {
+                    id,
+                    action: r.added ? { label: 'Undo', onClick: () => ed.undo() } : undefined,
+                  },
+                )
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : 'Could not add B-roll', { id })
+            }
+          }}
+        >
+          B-roll
         </Button>
         <div className="flex-1" />
         <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{formatTime(duration, true)}</span>

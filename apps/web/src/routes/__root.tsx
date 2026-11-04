@@ -43,7 +43,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
           <QueryClientProvider client={queryClient}>
             <TooltipProvider delayDuration={300}>
               {children}
-              <Toaster position="bottom-right" />
+              <Toaster position="top-center" />
             </TooltipProvider>
           </QueryClientProvider>
         </ThemeProvider>

@@ -81,14 +81,20 @@ class MockTranscriber implements Transcriber {
     const dur = audio ? audio.length / 16_000 : 4
     const script = 'Um, so the coffee is the easy part. Honestly the whiteboard changed everything for us.'.split(' ')
     const step = Math.min(0.45, (dur * 0.9) / script.length)
+    // Long files: keep repeating the sentence (with a pause between repeats) to fill the recording.
+    const count = dur > (script.length * 0.45) / 0.9 ? Math.floor((dur - 0.3) / step) : script.length
     opts.onProgress?.({ stage: 'transcribe', progress: 1 })
     return {
       language: 'en',
       engine: 'mock',
-      words: script.map(
-        (t, i) =>
-          [t, Math.round(i * step * 1e6), Math.round((i * step + step * 0.8) * 1e6)] as [string, number, number],
-      ),
+      words: Array.from({ length: count }, (_, i) => {
+        const t = i * step + Math.floor(i / script.length) * 0.3
+        return [script[i % script.length]!, Math.round(t * 1e6), Math.round((t + step * 0.8) * 1e6)] as [
+          string,
+          number,
+          number,
+        ]
+      }).filter((w) => w[2] <= dur * 1e6),
     }
   }
 }

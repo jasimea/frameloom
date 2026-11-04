@@ -312,6 +312,14 @@ export const deleteClipsDef = toolDefinition({
   outputSchema: result,
 })
 
+export const addBrollDef = toolDefinition({
+  name: 'add_broll',
+  description:
+    'Lay B-roll from the workspace library over the video at moments where a library clip illustrates what is being said (needs a transcript/captions).',
+  inputSchema: z.object({ max: z.number().int().min(1).max(10).default(4) }),
+  outputSchema: result,
+})
+
 export const editorToolDefs = [
   getTimelineDef,
   splitAtDef,
@@ -341,6 +349,7 @@ export const editorToolDefs = [
   setBlendDef,
   updateClipDef,
   deleteClipsDef,
+  addBrollDef,
 ] as const
 
 export const ASSISTANT_MODELS = [

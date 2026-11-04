@@ -1,5 +1,6 @@
 // Generates small media fixtures for E2E tests using Chromium + WebCodecs (no ffmpeg needed).
-// Run: node scripts/make-fixtures.mjs
+// Run: node scripts/make-fixtures.mjs            (all files)
+//      node scripts/make-fixtures.mjs talk.mp4   (only the named files)
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
@@ -35,14 +36,14 @@ const files = await page.evaluate(async () => {
     return btoa(s)
   }
 
-  async function video({ seconds, w, h, fps, tone, hue }) {
+  async function video({ seconds, w, h, fps, tone, hue, bitrate = 600_000 }) {
     const output = new MB.Output({
       format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }),
       target: new MB.BufferTarget(),
     })
     const canvas = new OffscreenCanvas(w, h)
     const ctx = canvas.getContext('2d')
-    const vs = new MB.CanvasSource(canvas, { codec: 'avc', bitrate: 600_000 })
+    const vs = new MB.CanvasSource(canvas, { codec: 'avc', bitrate })
     output.addVideoTrack(vs, { frameRate: fps })
     let as = null
     if (tone) {
@@ -112,10 +113,14 @@ const files = await page.evaluate(async () => {
     'clip-b.mp4': await video({ seconds: 3, w: 360, h: 640, fps: 30, tone: 0, hue: 200 }),
     'tone.m4a': await audio(5, 330),
     'still.png': png,
+    // A longer "talk" for long-video-to-shorts tests.
+    'talk.mp4': await video({ seconds: 30, w: 480, h: 270, fps: 15, tone: 220, hue: 120, bitrate: 150_000 }),
   }
 })
 
+const only = process.argv.slice(2)
 for (const [name, b64] of Object.entries(files)) {
+  if (only.length && !only.includes(name)) continue
   writeFileSync(join(out, name), Buffer.from(b64, 'base64'))
   console.log(name, Buffer.from(b64, 'base64').length, 'bytes')
 }

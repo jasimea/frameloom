@@ -7,7 +7,7 @@ import {
   GIF_MAX_FPS,
   GIF_MAX_SHORT_EDGE,
 } from '@frameloom/engine/browser'
-import { CheckCircle2, Download, FileText, Loader2 } from 'lucide-react'
+import { CheckCircle2, Copy, Download, FileText, Loader2, Sparkles } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,7 @@ import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import { visionProcessors } from '@/features/vision/vision'
 import { cn } from '@/lib/utils'
 import { useDoc, useEditor } from './context'
@@ -147,6 +148,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
                 Download again
               </a>
             </Button>
+            <PostText />
           </div>
         ) : (
           <div className="flex flex-col gap-5">
@@ -300,5 +302,84 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+const PLATFORMS = [
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'youtube', label: 'YouTube Shorts' },
+  { id: 'linkedin', label: 'LinkedIn' },
+  { id: 'x', label: 'X' },
+] as const
+
+/** AI post caption + hashtags for sharing the export (uses the brand voice when a kit is applied). */
+function PostText() {
+  const ed = useEditor()
+  const { doc } = useDoc()
+  const [platform, setPlatform] = useState<(typeof PLATFORMS)[number]['id']>('tiktok')
+  const [busy, setBusy] = useState(false)
+  const [text, setText] = useState('')
+  const [copied, setCopied] = useState(false)
+  async function write() {
+    setBusy(true)
+    try {
+      const { writePostText } = await import('@/server/ai-tools')
+      const { aiMock } = await import('@/features/ai-tools/common')
+      const transcript = ed
+        .words()
+        .map((w) => w.text)
+        .join(' ')
+        .slice(0, 8000)
+      const r = await writePostText({
+        data: { title: doc.name, transcript, platform, voice: doc.brand?.voice || undefined, mock: aiMock() },
+      })
+      setText(`${r.caption}\n\n${r.hashtags.map((h) => `#${h.replace(/^#/, '').replace(/\s+/g, '')}`).join(' ')}`)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not write the post text')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mt-2 flex w-full flex-col gap-2 border-t pt-4 text-left" data-testid="post-text">
+      <div className="flex items-center gap-2">
+        <span className="flex-1 text-sm font-medium">Post text</span>
+        <Select value={platform} onValueChange={(v) => setPlatform(v as typeof platform)}>
+          <SelectTrigger size="sm" className="w-36" aria-label="Platform">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {PLATFORMS.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button variant="ai" size="sm" onClick={write} disabled={busy} data-testid="write-post">
+          {busy ? <Loader2 className="animate-spin" /> : <Sparkles />}
+          {text ? 'Rewrite' : 'Write'}
+        </Button>
+      </div>
+      {text && (
+        <>
+          <Textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} aria-label="Post text" />
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start"
+            onClick={async () => {
+              await navigator.clipboard.writeText(text)
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1500)
+            }}
+          >
+            {copied ? <CheckCircle2 /> : <Copy />}
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        </>
+      )}
+    </div>
   )
 }

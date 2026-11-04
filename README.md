@@ -16,8 +16,8 @@ AI-first video editor for the browser. Edit video by talking to it.
 | 3 | AI assistant | ✅ Done |
 | 4 | Creative panels and effects | ✅ Done |
 | 5 | Workspace and assets | ✅ Done |
-| 6 | AI tools | ⏳ Next |
-| 7 | Accounts, billing, team, settings | |
+| 6 | AI tools | ✅ Done |
+| 7 | Accounts, billing, team, settings | ⏳ Next |
 | 8 | Hardening and launch | |
 
 ## Develop
@@ -29,6 +29,7 @@ pnpm install
 cp apps/web/.dev.vars.example apps/web/.dev.vars   # set BETTER_AUTH_SECRET and an AI provider:
                                                    # OPENROUTER_API_KEY, or AI_BASE_URL + AI_API_KEY + AI_MODEL
                                                    # for any OpenAI-compatible server
+                                                   # optional: ELEVENLABS_API_KEY for AI voiceover / dubbing
                                                    # ALLOW_AI_MOCK=1 enables the keyless test model (never in production)
 pnpm --filter web db:migrate:local                 # create the local D1 database
 pnpm dev                                           # http://localhost:3000
@@ -42,6 +43,7 @@ pnpm --filter web exec playwright install chromium # once
 pnpm e2e                                           # end-to-end (desktop + mobile)
 node apps/web/scripts/make-fixtures.mjs            # regenerate test media (Chromium, no ffmpeg)
 node apps/web/scripts/make-beat-wav.mjs            # regenerate the 120 BPM beat-sync fixture
+node apps/web/scripts/make-fixtures.mjs talk.mp4   # regenerate only the 30 s shorts fixture
 ```
 
 ## Deploy (Cloudflare)
