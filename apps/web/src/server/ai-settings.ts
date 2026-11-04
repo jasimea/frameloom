@@ -43,7 +43,10 @@ export const updateAiSettings = createServerFn({ method: 'POST' })
       .get()
     if (member?.role !== 'owner' && member?.role !== 'admin')
       throw new HttpError(403, 'Only workspace admins can change AI settings')
-    if (!availableModels().some((m) => m.id === data.assistantModel))
+    // Switching to a model must be possible on this server; keeping the current one is always fine
+    // (so an admin can set a spending limit before any AI provider is configured).
+    const current = await getAiSettings(workspaceId)
+    if (data.assistantModel !== current.assistantModel && !availableModels().some((m) => m.id === data.assistantModel))
       throw new HttpError(400, 'That model is not available on this server')
     await db
       .insert(schema.aiSetting)
