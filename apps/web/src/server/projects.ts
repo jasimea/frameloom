@@ -364,16 +364,18 @@ export const shareProject = createServerFn({ method: 'POST' })
     if (data.email === actor.email) throw new HttpError(400, 'You already have access to this project')
     const db = createDb(env.DB)
     const user = await db
-      .select({ id: schema.user.id })
+      .select({ id: schema.user.id, verified: schema.user.emailVerified })
       .from(schema.user)
       .where(eq(schema.user.email, data.email))
       .get()
+    // Only bind to an account that has proved it owns the address (see access.server.ts).
+    const bindTo = user?.verified ? user.id : null
     await db
       .insert(schema.projectShare)
       .values({
         projectId: data.projectId,
         email: data.email,
-        userId: user?.id ?? null,
+        userId: bindTo,
         access: data.access,
         invitedBy: actor.userId,
       })
@@ -381,14 +383,14 @@ export const shareProject = createServerFn({ method: 'POST' })
         target: [schema.projectShare.projectId, schema.projectShare.email],
         set: { access: data.access },
       })
-    if (user) {
+    if (bindTo) {
       const [p] = await ownProjects(actor.workspaceId, [data.projectId])
       const me = await db
         .select({ name: schema.user.name })
         .from(schema.user)
         .where(eq(schema.user.id, actor.userId))
         .get()
-      notify([user.id], {
+      notify([bindTo], {
         event: 'share',
         title: `${me?.name ?? 'Someone'} shared “${p!.name}” with you`,
         body: data.access === 'edit' ? 'You can edit it.' : 'You can view it.',

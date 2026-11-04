@@ -10,7 +10,11 @@ type Win = { __frameloom: { seek: (us: number) => void; ui: { getState: () => { 
 
 async function newProject(page: Page, name = 'Morning routine') {
   await open(page, '/projects')
-  await page.getByTestId('new-project').click()
+  // Under full-suite load the first click can land before hydration; retry until the dialog opens.
+  await expect(async () => {
+    await page.getByTestId('new-project').click()
+    await expect(page.getByLabel('Name')).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 30_000 })
   await page.getByLabel('Name').fill(name)
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect(page).toHaveURL(/\/edit\//)

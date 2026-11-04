@@ -10,7 +10,9 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as HelpRouteImport } from './routes/help'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as TwoFactorRouteImport } from './routes/two-factor'
@@ -46,6 +48,7 @@ import { Route as AppSettingsWorkspaceRouteImport } from './routes/_app/settings
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiDevMaintenanceRouteImport } from './routes/api/dev/maintenance'
+import { Route as ApiDevOutboxRouteImport } from './routes/api/dev/outbox'
 import { Route as ApiDevPlanRouteImport } from './routes/api/dev/plan'
 import { Route as ApiDevWebhookSinkRouteImport } from './routes/api/dev/webhook-sink'
 import { Route as ApiMediaAssetIdRouteImport } from './routes/api/media/$assetId'
@@ -57,9 +60,19 @@ const AppRoute = AppRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const HelpRoute = HelpRouteImport.update({
   id: '/help',
   path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInRoute = SignInRouteImport.update({
@@ -238,6 +251,11 @@ const ApiDevMaintenanceRoute = ApiDevMaintenanceRouteImport.update({
   path: '/api/dev/maintenance',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDevOutboxRoute = ApiDevOutboxRouteImport.update({
+  id: '/api/dev/outbox',
+  path: '/api/dev/outbox',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDevPlanRoute = ApiDevPlanRouteImport.update({
   id: '/api/dev/plan',
   path: '/api/dev/plan',
@@ -272,7 +290,9 @@ const ApiAiMockV1ChatCompletionsRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/two-factor': typeof TwoFactorRoute
@@ -306,6 +326,7 @@ export interface FileRoutesByFullPath {
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
+  '/api/dev/outbox': typeof ApiDevOutboxRoute
   '/api/dev/plan': typeof ApiDevPlanRoute
   '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
@@ -315,7 +336,9 @@ export interface FileRoutesByFullPath {
   '/api/ai/mock/v1/chat/completions': typeof ApiAiMockV1ChatCompletionsRoute
 }
 export interface FileRoutesByTo {
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/two-factor': typeof TwoFactorRoute
@@ -349,6 +372,7 @@ export interface FileRoutesByTo {
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
+  '/api/dev/outbox': typeof ApiDevOutboxRoute
   '/api/dev/plan': typeof ApiDevPlanRoute
   '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
@@ -360,7 +384,9 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/two-factor': typeof TwoFactorRoute
@@ -395,6 +421,7 @@ export interface FileRoutesById {
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
+  '/api/dev/outbox': typeof ApiDevOutboxRoute
   '/api/dev/plan': typeof ApiDevPlanRoute
   '/api/dev/webhook-sink': typeof ApiDevWebhookSinkRoute
   '/api/media/$assetId': typeof ApiMediaAssetIdRoute
@@ -407,7 +434,9 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/forgot-password'
     | '/help'
+    | '/reset-password'
     | '/sign-in'
     | '/sign-up'
     | '/two-factor'
@@ -441,6 +470,7 @@ export interface FileRouteTypes {
     | '/api/ai/chat'
     | '/api/auth/$'
     | '/api/dev/maintenance'
+    | '/api/dev/outbox'
     | '/api/dev/plan'
     | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
@@ -450,7 +480,9 @@ export interface FileRouteTypes {
     | '/api/ai/mock/v1/chat/completions'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/forgot-password'
     | '/help'
+    | '/reset-password'
     | '/sign-in'
     | '/sign-up'
     | '/two-factor'
@@ -484,6 +516,7 @@ export interface FileRouteTypes {
     | '/api/ai/chat'
     | '/api/auth/$'
     | '/api/dev/maintenance'
+    | '/api/dev/outbox'
     | '/api/dev/plan'
     | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
@@ -494,7 +527,9 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/forgot-password'
     | '/help'
+    | '/reset-password'
     | '/sign-in'
     | '/sign-up'
     | '/two-factor'
@@ -529,6 +564,7 @@ export interface FileRouteTypes {
     | '/api/ai/chat'
     | '/api/auth/$'
     | '/api/dev/maintenance'
+    | '/api/dev/outbox'
     | '/api/dev/plan'
     | '/api/dev/webhook-sink'
     | '/api/media/$assetId'
@@ -540,7 +576,9 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   HelpRoute: typeof HelpRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
   TwoFactorRoute: typeof TwoFactorRoute
@@ -552,6 +590,7 @@ export interface RootRouteChildren {
   ApiAiChatRoute: typeof ApiAiChatRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiDevMaintenanceRoute: typeof ApiDevMaintenanceRoute
+  ApiDevOutboxRoute: typeof ApiDevOutboxRoute
   ApiDevPlanRoute: typeof ApiDevPlanRoute
   ApiDevWebhookSinkRoute: typeof ApiDevWebhookSinkRoute
   ApiMediaAssetIdRoute: typeof ApiMediaAssetIdRoute
@@ -569,11 +608,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/help': {
       id: '/help'
       path: '/help'
       fullPath: '/help'
       preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in': {
@@ -821,6 +874,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiDevMaintenanceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/dev/outbox': {
+      id: '/api/dev/outbox'
+      path: '/api/dev/outbox'
+      fullPath: '/api/dev/outbox'
+      preLoaderRoute: typeof ApiDevOutboxRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/dev/plan': {
       id: '/api/dev/plan'
       path: '/api/dev/plan'
@@ -934,7 +994,9 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   HelpRoute: HelpRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
   TwoFactorRoute: TwoFactorRoute,
@@ -946,6 +1008,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAiChatRoute: ApiAiChatRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiDevMaintenanceRoute: ApiDevMaintenanceRoute,
+  ApiDevOutboxRoute: ApiDevOutboxRoute,
   ApiDevPlanRoute: ApiDevPlanRoute,
   ApiDevWebhookSinkRoute: ApiDevWebhookSinkRoute,
   ApiMediaAssetIdRoute: ApiMediaAssetIdRoute,

@@ -4,6 +4,7 @@ import { and, asc, count, eq, gt } from 'drizzle-orm'
 import { z } from 'zod'
 import { planOf } from '@/lib/plans'
 import { atLeast, normalizeRole, ROLE_LABEL, type Role } from '@/lib/roles'
+import { emailVerified } from './access.server'
 import { createDb, schema } from './db'
 import { type Actor, HttpError, requireActor, requireRole } from './guard'
 import { deliverWebhooks, emailAddress, notify } from './notify.server'
@@ -281,6 +282,8 @@ export const acceptInvite = createServerFn({ method: 'POST' })
     if (i.expiresAt.getTime() < Date.now()) throw new HttpError(410, 'This invite has expired. Ask for a new one.')
     if (i.email.toLowerCase() !== actor.email)
       throw new HttpError(403, `This invite is for ${i.email}. Sign in with that email to accept it.`)
+    if (!(await emailVerified(actor.userId)))
+      throw new HttpError(403, `Verify ${actor.email} first: open the link we emailed you, then accept the invite.`)
     const exists = await db
       .select()
       .from(schema.member)

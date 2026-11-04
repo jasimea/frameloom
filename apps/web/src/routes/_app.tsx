@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router'
 import { AppSidebar, MobileTopBar } from '@/components/app/app-sidebar'
+import { VerifyEmailBanner } from '@/components/app/verify-email-banner'
 
 export const Route = createFileRoute('/_app')({
   beforeLoad: ({ context, location }) => {
@@ -20,6 +21,7 @@ function AppLayout() {
       <AppSidebar session={session} />
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileTopBar session={session} />
+        {!session.user.emailVerified && <VerifyEmailBanner email={session.user.email} />}
         <main className="flex-1">
           <Outlet />
         </main>

@@ -43,6 +43,8 @@ function Invite() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const here = `/invite/${id}`
+  const [sent, setSent] = useState(false)
+  const sameEmail = !!session && session.user.email.toLowerCase() === invite.email.toLowerCase()
   async function accept() {
     setBusy(true)
     setError(null)
@@ -76,17 +78,43 @@ function Invite() {
         </p>
       ) : session ? (
         <>
-          {session.user.email.toLowerCase() !== invite.email.toLowerCase() && (
+          {!sameEmail && (
             <p className="text-sm text-muted-foreground">
               You’re signed in as {session.user.email}. Sign in with {invite.email} to accept.
             </p>
+          )}
+          {sameEmail && !session.user.emailVerified && (
+            <div className="flex flex-col gap-2 rounded-lg border bg-muted/40 p-3 text-sm" data-testid="invite-verify">
+              <p>
+                First confirm <b>{session.user.email}</b> with the link we emailed you. It brings you back here.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="self-start"
+                onClick={async () => {
+                  const { error } = await authClient.sendVerificationEmail({
+                    email: session.user.email,
+                    callbackURL: here,
+                  })
+                  if (error) setError(error.message ?? 'Could not send the email')
+                  else setSent(true)
+                }}
+              >
+                {sent ? 'Sent. Check your email' : 'Send the link again'}
+              </Button>
+            </div>
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
           )}
-          <Button onClick={accept} disabled={busy} data-testid="accept-invite">
+          <Button
+            onClick={accept}
+            disabled={busy || (sameEmail && !session.user.emailVerified)}
+            data-testid="accept-invite"
+          >
             {busy && <Loader2 className="animate-spin" />}
             Accept and join
           </Button>

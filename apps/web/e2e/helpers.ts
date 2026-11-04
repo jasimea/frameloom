@@ -20,3 +20,22 @@ export async function signUp(page: Page, u = uniqueUser()) {
   await expect(page.getByRole('heading', { name: 'What are we making today?' })).toBeVisible()
   return u
 }
+
+/** Newest email sent to an address on a test server (ALLOW_AI_MOCK=1), with its first link. */
+export async function lastEmail(page: Page, email: string, subject?: string) {
+  let msg: { subject: string; text: string; link: string | null; count: number } | null = null
+  await expect
+    .poll(async () => {
+      msg = await (await page.request.get(`/api/dev/outbox?email=${encodeURIComponent(email)}`)).json()
+      return !!msg?.link && (!subject || msg.subject === subject)
+    })
+    .toBe(true)
+  return msg!
+}
+
+/** Open the confirmation link from the sign-up email. */
+export async function verifyEmail(page: Page, email: string) {
+  const m = await lastEmail(page, email, 'Confirm your email for Frameloom')
+  await page.goto(m.link!)
+  await page.locator('html[data-hydrated="true"]').waitFor()
+}

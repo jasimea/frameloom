@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { join } from 'node:path'
 import { type Browser, expect, type Page, test } from '@playwright/test'
-import { open, signUp, uniqueUser } from './helpers'
+import { open, signUp, uniqueUser, verifyEmail } from './helpers'
 
 const fx = (name: string) => join(import.meta.dirname, 'fixtures', name)
 type Win = { __frameloom: { doc: { id: string } } }
@@ -61,6 +61,11 @@ test('team: invite by link, roles are enforced, notifications, leave and remove'
   await viewer.getByLabel('Email').fill(v.email)
   await viewer.getByLabel('Password').fill(v.password)
   await viewer.getByRole('button', { name: 'Create account' }).click()
+  await expect(viewer).toHaveURL(/\/invite\//)
+  // Unconfirmed addresses can't accept; the confirmation link brings them back here.
+  await expect(viewer.getByTestId('invite-verify')).toBeVisible()
+  await expect(viewer.getByTestId('accept-invite')).toBeDisabled()
+  await verifyEmail(viewer, v.email)
   await expect(viewer).toHaveURL(/\/invite\//)
   await viewer.getByTestId('accept-invite').click()
   await expect(viewer.getByRole('heading', { name: 'What are we making today?' })).toBeVisible()
@@ -285,7 +290,8 @@ test('plans, usage, storage, webhooks, data export and account deletion', async 
   await page.getByLabel(/Type your email/).fill(u.email)
   await page.getByTestId('delete-account').click()
   await expect(page).toHaveURL(/\/sign-in/)
-  await page.getByLabel('Email').fill(u.email)
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
+  await page.getByLabel('Email', { exact: true }).fill(u.email)
   await page.getByLabel('Password', { exact: true }).fill(u.password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByText(/invalid/i)).toBeVisible()

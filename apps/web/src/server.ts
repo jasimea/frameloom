@@ -17,6 +17,10 @@ const GUARDED = new Set([
   '/api/auth/change-password',
   '/api/auth/two-factor/enable',
   '/api/auth/two-factor/disable',
+  // These send email: limit per address so nobody can flood someone's inbox.
+  '/api/auth/request-password-reset',
+  '/api/auth/send-verification-email',
+  '/api/auth/reset-password',
 ])
 const SIGN_UP = '/api/auth/sign-up/email'
 

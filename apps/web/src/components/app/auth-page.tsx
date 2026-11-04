@@ -62,7 +62,13 @@ export function AuthPage({ mode, redirectTo }: { mode: Mode; redirectTo?: string
     if (isUp && !agree) return setError('Please accept the Terms to continue.')
     setBusy(true)
     const res = isUp
-      ? await authClient.signUp.email({ name, email, password })
+      ? // The confirmation link brings people back where they were going (e.g. an invite).
+        await authClient.signUp.email({
+          name,
+          email,
+          password,
+          callbackURL: redirectTo?.startsWith('/') ? redirectTo : '/',
+        })
       : await authClient.signIn.email({ email, password })
     setBusy(false)
     if (res.error) {
@@ -150,7 +156,14 @@ export function AuthPage({ mode, redirectTo }: { mode: Mode; redirectTo?: string
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Password</Label>
+                {!isUp && (
+                  <Link to="/forgot-password" className="text-sm text-muted-foreground hover:text-foreground">
+                    Forgot password?
+                  </Link>
+                )}
+              </div>
               <Input
                 id="password"
                 type="password"

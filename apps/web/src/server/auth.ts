@@ -5,6 +5,7 @@ import { organization, twoFactor } from 'better-auth/plugins'
 import { tanstackStartCookies } from 'better-auth/tanstack-start'
 import { eq } from 'drizzle-orm'
 import { createDb, schema } from './db'
+import { sendAccountEmail } from './notify.server'
 import { slugify, uid } from './util'
 
 function build() {
@@ -19,9 +20,35 @@ function build() {
     baseURL: env.APP_URL,
     secret: env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(db, { provider: 'sqlite', schema }),
-    emailAndPassword: { enabled: true, minPasswordLength: 10, autoSignIn: true },
+    emailAndPassword: {
+      enabled: true,
+      minPasswordLength: 10,
+      autoSignIn: true,
+      resetPasswordTokenExpiresIn: 60 * 60,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }) =>
+        sendAccountEmail(
+          user.email,
+          'Reset your Frameloom password',
+          `Hi ${user.name || 'there'},\n\nSomeone asked to reset the password for this Frameloom account. If it was you, open this link within an hour:\n\n${url}\n\nIf it wasn't you, ignore this email: your password stays the same.\n\nFrameloom`,
+        ),
+    },
+    // You can use Frameloom straight away; verifying proves you own the address, which is what
+    // unlocks projects shared with it and workspace invites (see access.server.ts).
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) =>
+        sendAccountEmail(
+          user.email,
+          'Confirm your email for Frameloom',
+          `Hi ${user.name || 'there'},\n\nConfirm that ${user.email} is yours:\n\n${url}\n\nThis lets people share projects with you and invite you to their workspace.\n\nFrameloom`,
+        ),
+    },
     socialProviders: social,
-    session: { cookieCache: { enabled: true, maxAge: 60 * 5 } },
+    // No cookie cache: signing out a device, resetting a password or removing someone must take
+    // effect on the next request, not up to minutes later. One D1 read per request is cheap.
+    session: { cookieCache: { enabled: false } },
     plugins: [organization({ creatorRole: 'owner' }), twoFactor({ issuer: 'Frameloom' }), tanstackStartCookies()],
     databaseHooks: {
       session: {

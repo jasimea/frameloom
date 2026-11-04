@@ -8,7 +8,7 @@ import { createDb, schema } from './db'
 import { resolveWorkspace } from './guard'
 
 export type AppSession = {
-  user: { id: string; name: string; email: string; image: string | null }
+  user: { id: string; name: string; email: string; image: string | null; emailVerified: boolean }
   workspace: { id: string; name: string; slug: string; role: Role; plan: string } | null
 }
 
@@ -35,7 +35,13 @@ export const getAppSession = createServerFn({ method: 'GET' }).handler(async ():
     workspace = row ? { ...row, role: ws.role } : null
   }
   return {
-    user: { id: s.user.id, name: s.user.name, email: s.user.email, image: s.user.image ?? null },
+    user: {
+      id: s.user.id,
+      name: s.user.name,
+      email: s.user.email,
+      image: s.user.image ?? null,
+      emailVerified: !!s.user.emailVerified,
+    },
     workspace,
   }
 })

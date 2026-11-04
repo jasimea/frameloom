@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
-import { open, signUp, uniqueUser } from './helpers'
+import { open, signUp, uniqueUser, verifyEmail } from './helpers'
 
 const fx = (name: string) => join(import.meta.dirname, 'fixtures', name)
 
@@ -94,6 +94,7 @@ test('sharing: view-only and edit access, shared media, and no access for others
   const stranger = await (await browser.newContext()).newPage()
   const g = uniqueUser()
   await signUp(guest, g)
+  await verifyEmail(guest, g.email)
   await signUp(stranger)
   await signUp(owner)
 

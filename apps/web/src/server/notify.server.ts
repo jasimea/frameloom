@@ -22,7 +22,15 @@ export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number]
 
 export const emailConfigured = () => !!(env.RESEND_API_KEY && env.EMAIL_FROM)
 
+/**
+ * Test servers (ALLOW_AI_MOCK=1) keep a copy of every account email in R2 so tests can follow real
+ * links (GET /api/dev/outbox?email=). Never used in production.
+ */
+const outboxKey = (to: string) => `dev-outbox/${to.toLowerCase()}/${Date.now()}.json`
+
 async function sendEmail(to: string, subject: string, text: string) {
+  if (env.ALLOW_AI_MOCK === '1')
+    await env.MEDIA.put(outboxKey(to), JSON.stringify({ to, subject, text, at: new Date().toISOString() }))
   if (!emailConfigured()) return
   await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -83,11 +91,22 @@ export function notify(
   )
 }
 
+/**
+ * Account emails (verify address, reset password). Sent in the background so response time
+ * doesn't reveal whether an account exists.
+ */
+export function sendAccountEmail(to: string, subject: string, text: string) {
+  if (!emailConfigured() && env.ALLOW_AI_MOCK !== '1')
+    console.warn(
+      JSON.stringify({ level: 'warn', msg: 'Account email not sent: RESEND_API_KEY / EMAIL_FROM missing', subject }),
+    )
+  later(sendEmail(to, subject, text))
+}
+
 /** Email someone who may not have an account yet (invites). Returns whether an email was sent. */
 export function emailAddress(to: string, subject: string, text: string) {
-  if (!emailConfigured()) return false
-  later(sendEmail(to, subject, text))
-  return true
+  later(sendEmail(to, subject, text)) // also lands in the dev outbox on test servers
+  return emailConfigured()
 }
 
 /** Signature header value: t=<unix>,v1=<hex HMAC-SHA256 of "t.body"> (Stripe-style, easy to verify). */

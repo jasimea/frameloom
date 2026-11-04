@@ -8,6 +8,26 @@ import { type Actor, HttpError } from './guard'
  * (roles arrive in phase 7); other people get the access level of a share sent to their email.
  */
 export type ProjectAccess = 'edit' | 'view'
+
+/** Read from the database, not the (cookie-cached) session, so it is right straight after verifying. */
+export async function emailVerified(userId: string) {
+  const u = await createDb(env.DB)
+    .select({ v: schema.user.emailVerified })
+    .from(schema.user)
+    .where(eq(schema.user.id, userId))
+    .get()
+  return !!u?.v
+}
+
+/**
+ * Shares addressed to the actor. Matching by email only counts once they have proved they own
+ * that address: otherwise anyone could sign up as client@acme.com and open what was sent there.
+ */
+async function sharedWith(actor: Actor) {
+  return (await emailVerified(actor.userId))
+    ? or(eq(schema.projectShare.userId, actor.userId), eq(schema.projectShare.email, actor.email))!
+    : eq(schema.projectShare.userId, actor.userId)
+}
 export const ACCESS_RANK: Record<ProjectAccess, number> = { view: 1, edit: 2 }
 
 export async function projectAccess(actor: Actor, projectId: string, need: ProjectAccess) {
@@ -28,12 +48,7 @@ export async function projectAccess(actor: Actor, projectId: string, need: Proje
     const share = await db
       .select()
       .from(schema.projectShare)
-      .where(
-        and(
-          eq(schema.projectShare.projectId, projectId),
-          or(eq(schema.projectShare.userId, actor.userId), eq(schema.projectShare.email, actor.email)),
-        ),
-      )
+      .where(and(eq(schema.projectShare.projectId, projectId), await sharedWith(actor)))
       .get()
     if (share) {
       access = share.access === 'edit' ? 'edit' : 'view'
@@ -56,7 +71,7 @@ export async function sharedProjectIds(actor: Actor) {
   const rows = await createDb(env.DB)
     .select({ projectId: schema.projectShare.projectId, access: schema.projectShare.access })
     .from(schema.projectShare)
-    .where(or(eq(schema.projectShare.userId, actor.userId), eq(schema.projectShare.email, actor.email)))
+    .where(await sharedWith(actor))
   return rows
 }
 
@@ -87,7 +102,7 @@ export async function assetAccess(actor: Actor, assetId: string, mode: 'read' | 
             schema.projectShare.projectId,
             projects.map((p) => p.projectId),
           ),
-          or(eq(schema.projectShare.userId, actor.userId), eq(schema.projectShare.email, actor.email)),
+          await sharedWith(actor),
         ),
       )
       .get()
