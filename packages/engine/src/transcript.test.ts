@@ -170,3 +170,23 @@ describe('cutting', () => {
     expect(r[0]!.end).toBeCloseTo(2.4, 1)
   })
 })
+
+describe('alignScript', () => {
+  it('puts the script onto the recognised words: fixes misheard names, drops noise, keeps order', async () => {
+    const { alignScript } = await import('./transcript')
+    const heard = 'Hi I want to show you a frame done the video editor'.split(' ')
+    const out = alignScript(heard, 'Hi! I want to show you Frameloom, the video editor.')
+    // Every script word is placed once, in order, on the timed words.
+    expect(out.filter(Boolean).join(' ')).toBe('Hi! I want to show you Frameloom, the video editor.')
+    // The name lands on one of the misheard words; the others are dropped.
+    expect(out.slice(6, 9).filter(Boolean)).toEqual(['Frameloom,'])
+    expect(out[9]).toBe('the')
+  })
+
+  it('a script word the recogniser missed joins a neighbour', async () => {
+    const { alignScript } = await import('./transcript')
+    expect(alignScript(['make', 'video', 'fast'], 'make your video fast').filter(Boolean).join(' ')).toBe(
+      'make your video fast',
+    )
+  })
+})

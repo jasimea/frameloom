@@ -2,6 +2,7 @@ import { type AspectKey, type Asset, emptyProject, type Project, US } from '@fra
 import { describe, expect, it } from 'vitest'
 import { addAsset, addText, insertAsset, setAspect } from './commands'
 import { addMotion, addSticker } from './creative'
+import { faceBoxes } from './faces'
 import { captionBand, fitAllOverlays, overlayBox, placeBox, safeArea, shortEdge } from './layout'
 import { findClip } from './timeline'
 import { buildCaptions } from './transcript'
@@ -141,5 +142,54 @@ describe('overlays shown together do not overlap', () => {
     const b = addSticker(p, 'emoji:🔥', 2 * US, { duration: US })
     fitAllOverlays(p)
     expect(findClip(p, a)!.clip.transform.y).toBe(findClip(p, b)!.clip.transform.y)
+  })
+})
+
+describe('overlays keep off faces', () => {
+  function talkingHead(aspect: AspectKey) {
+    const p = narrated(aspect)
+    addAsset(p, {
+      id: 'ast_cam',
+      kind: 'video',
+      name: 'cam.mov',
+      mime: 'video/mp4',
+      size: 1,
+      duration: 6 * US,
+      width: 1920,
+      height: 1080,
+      hasAudio: true,
+      hasVideo: true,
+    })
+    const id = insertAsset(p, 'ast_cam', { at: 0 })
+    const c = findClip(p, id)!.clip
+    if (c.type === 'media') c.fill = true
+    // A face in the upper middle of the frame, a little to the left, across the clip.
+    p.faces.ast_cam = [0, 2, 4].map((s) => [s * US, 0.42, 0.12, 0.16, 0.4] as [number, number, number, number, number])
+    return p
+  }
+  const apart = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+    Math.abs(a.x - b.x) * 2 >= a.w + b.w || Math.abs(a.y - b.y) * 2 >= a.h + b.h
+
+  it.each(['9:16', '16:9'] as const)('a graphic and a sticker added on a face move off it (%s)', (aspect) => {
+    const p = talkingHead(aspect)
+    const [face] = faceBoxes(p, 0, 3 * US)
+    expect(face).toBeDefined()
+    const mot = addMotion(p, 'checklist', 0, { duration: 3 * US, y: face!.y })!
+    const stk = addSticker(p, 'emoji:✨', 0, { duration: 3 * US, x: face!.x, y: face!.y })
+    fitAllOverlays(p)
+    expect(apart(overlayBox(p, findClip(p, mot)!.clip)!, face!)).toBe(true)
+    expect(apart(overlayBox(p, findClip(p, stk)!.clip)!, face!)).toBe(true)
+  })
+
+  it('maps faces through reframing (position and scale)', () => {
+    const p = talkingHead('9:16')
+    const before = faceBoxes(p, 0, US)[0]!
+    const id = p.tracks.find((t) => t.kind === 'video')!.clips[0]!.id
+    const c = findClip(p, id)!.clip
+    c.transform.x += 100
+    c.transform.scale = 1.5
+    const after = faceBoxes(p, 0, US)[0]!
+    expect(after.w).toBeGreaterThan(before.w)
+    expect(after.x).not.toBe(before.x)
   })
 })

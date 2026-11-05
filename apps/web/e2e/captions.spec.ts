@@ -61,6 +61,22 @@ test.describe('captions (mock transcriber)', () => {
     await expect(page.getByTestId('track-caption')).toHaveCount(0)
   })
 
+  test('fix misheard words with the script that was read', async ({ page }) => {
+    await projectWith(page, ['clip-a.mp4'])
+    await page.getByRole('button', { name: 'Captions', exact: true }).click()
+    await page.getByTestId('generate-captions').click()
+    await expect(page.getByTestId('caption-count')).toContainText('words', { timeout: 30_000 })
+    // The (mock) recogniser heard "Um, so the coffee…"; the script has no "Um" and a name it misheard.
+    await page
+      .getByLabel('Your script')
+      .fill('So the coffee is the easy part. Honestly, the Frameloom whiteboard changed everything for us.')
+    await page.getByTestId('apply-script').click()
+    const text = (await page.getByTestId('track-caption').getByTestId('clip').allTextContents()).join(' ')
+    expect(text).toContain('Honestly,')
+    expect(text).toContain('Frameloom')
+    expect(text).not.toContain('Um,')
+  })
+
   test('edit by transcript: remove fillers and cut selected words', async ({ page }) => {
     await projectWith(page, ['clip-a.mp4'])
     await page.getByRole('tab', { name: 'transcript' }).click()
@@ -100,6 +116,8 @@ test('remove silences from audio levels (no transcript)', async ({ page }) => {
 test('real on-device Whisper transcription', async ({ page }) => {
   test.skip(!!process.env.CI, 'Downloads a speech model; run locally')
   test.setTimeout(300_000)
+  // On this device on purpose (never the paid cloud service in tests).
+  await page.addInitScript(() => localStorage.setItem('frameloom:transcription', 'device'))
   await projectWith(page, ['speech.m4a'], 'audio')
   await page.getByRole('button', { name: 'Captions', exact: true }).click()
   await page.getByLabel('Speech model').click()

@@ -9,7 +9,15 @@ import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
-import { LANGUAGES, MODELS, type ModelKey } from '@/features/captions/transcriber'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  LANGUAGES,
+  MODELS,
+  type ModelKey,
+  setTranscriptionPlace,
+  type TranscriptionPlace,
+  transcriptionPlace,
+} from '@/features/captions/transcriber'
 import { cn } from '@/lib/utils'
 import { useDoc, useEditor, useUI } from '../context'
 
@@ -64,14 +72,16 @@ export function CaptionsPanel() {
   const job = useUI((s) => s.captionJob)
   const [language, setLanguage] = useState<string>('auto')
   const [model, setModel] = useState<ModelKey>('base')
+  const [place, setPlace] = useState<TranscriptionPlace>(() => transcriptionPlace())
+  const [script, setScript] = useState('')
   const st = doc.captionStyle
   const captionTrack = doc.tracks.find((t) => t.kind === 'caption')
   const count = captionTrack?.clips.length ?? 0
   const words = captionTrack?.clips.reduce((n, c) => n + (c.type === 'caption' ? c.words.length : 0), 0) ?? 0
   const running = job.status === 'running'
 
-  async function generate() {
-    const n = await ed.generateCaptions({ language: language === 'auto' ? null : language, model })
+  async function generate(fresh = false) {
+    const n = await ed.generateCaptions({ language: language === 'auto' ? null : language, model, fresh })
     if (n) toast.success(`Added ${n} captions`)
   }
 
@@ -106,6 +116,30 @@ export function CaptionsPanel() {
           </Select>
         </div>
         <div className="grid gap-2">
+          <Label>Transcribe with</Label>
+          <Select
+            value={place}
+            onValueChange={(v) => {
+              setPlace(v as TranscriptionPlace)
+              setTranscriptionPlace(v as TranscriptionPlace)
+            }}
+            disabled={running}
+          >
+            <SelectTrigger className="w-full" aria-label="Transcribe with">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="cloud">Cloud: most accurate (uses AI credits)</SelectItem>
+              <SelectItem value="device">This device: private and free</SelectItem>
+            </SelectContent>
+          </Select>
+          {place === 'cloud' && (
+            <span className="text-xs text-muted-foreground">
+              Falls back to this device if the server has no speech-to-text set up.
+            </span>
+          )}
+        </div>
+        <div className={cn('grid gap-2', place === 'cloud' && 'hidden')}>
           <Label>Accuracy</Label>
           <Select value={model} onValueChange={(v) => setModel(v as ModelKey)} disabled={running}>
             <SelectTrigger className="w-full" aria-label="Speech model">
@@ -121,13 +155,13 @@ export function CaptionsPanel() {
           </Select>
         </div>
         {count === 0 ? (
-          <Button variant="ai-solid" onClick={generate} disabled={running} data-testid="generate-captions">
+          <Button variant="ai-solid" onClick={() => generate()} disabled={running} data-testid="generate-captions">
             {running ? <Loader2 className="animate-spin" /> : <Sparkles />}
             {running ? 'Working…' : 'Generate captions'}
           </Button>
         ) : (
           <div className="grid grid-cols-2 gap-2">
-            <Button variant="ai" size="sm" onClick={generate} disabled={running}>
+            <Button variant="ai" size="sm" onClick={() => generate(true)} disabled={running}>
               <RefreshCw />
               Regenerate
             </Button>
@@ -152,7 +186,11 @@ export function CaptionsPanel() {
               <span className="font-mono">{Math.round(job.progress * 100)}%</span>
             </div>
             <Progress aria-label="Caption progress" value={job.progress * 100} className="h-1 [&>div]:bg-ai" />
-            <span className="text-xs text-muted-foreground">Runs on your device. Nothing is uploaded.</span>
+            <span className="text-xs text-muted-foreground">
+              {place === 'cloud'
+                ? 'Audio is sent to the transcription service.'
+                : 'Runs on your device. Nothing is uploaded.'}
+            </span>
           </div>
         )}
         {job.status === 'error' && (
@@ -162,6 +200,38 @@ export function CaptionsPanel() {
           </p>
         )}
       </div>
+
+      {count > 0 && (
+        <>
+          <Separator />
+          <section className="flex flex-col gap-2">
+            <h3 className="text-xs font-medium text-muted-foreground">Fix words with your script</h3>
+            <p className="text-xs text-muted-foreground">
+              Paste what you meant to say. Captions take your exact words (names and spelling) and keep their timing.
+            </p>
+            <Textarea
+              rows={4}
+              value={script}
+              onChange={(e) => setScript(e.target.value)}
+              placeholder="Paste your script…"
+              aria-label="Your script"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!script.trim() || running}
+              data-testid="apply-script"
+              onClick={() => {
+                const n = ed.applyScript(script)
+                if (n) toast.success('Captions now use your script')
+                else toast.error('Generate captions first')
+              }}
+            >
+              Apply script
+            </Button>
+          </section>
+        </>
+      )}
 
       <Separator />
       <section className="flex flex-col gap-3">

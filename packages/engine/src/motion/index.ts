@@ -1,5 +1,6 @@
 import type { MotionClip, Project } from '@frameloom/schema'
 import type { Ctx2D, FrameImage } from '../render'
+import { type TimelineWord, timelineWords } from '../transcript'
 import { BRAND_ICONS } from './icons'
 import { iconAssetIds } from './kit'
 import { appGrid } from './templates/app-grid'
@@ -84,6 +85,37 @@ export function motionAssetIds(clip: Pick<MotionClip, 'template' | 'params'>): s
   return [...new Set(iconAssetIds(refs))]
 }
 
+// Spoken words on the timeline, computed once per project version (documents are immutable).
+const wordCache = new WeakMap<Project, TimelineWord[]>()
+function projectWords(p: Project) {
+  let w = wordCache.get(p)
+  if (!w) {
+    w = timelineWords(p)
+    wordCache.set(p, w)
+  }
+  return w
+}
+const cueCache = new WeakMap<MotionClip, { words: TimelineWord[]; cues: number[] | undefined }>()
+
+/**
+ * When the speech under a motion graphic says each of its list items: graphics added by the
+ * assistant or by hand get the same timing as script-to-video, and it follows every edit and move.
+ */
+export function spokenCues(p: Project, clip: MotionClip): number[] | undefined {
+  if (!byId.get(clip.template)?.reveal) return undefined
+  const words = projectWords(p)
+  const hit = cueCache.get(clip)
+  if (hit && hit.words === words) return hit.cues
+  const from = clip.start - 300_000
+  const to = clip.start + clip.duration
+  const local = words
+    .filter((w) => w.end > from && w.start < to)
+    .map((w) => [w.text, w.start - clip.start, w.end - clip.start] as const)
+  const cues = local.length ? narrationCues(clip.template, clip.params, local) : undefined
+  cueCache.set(clip, { words, cues })
+  return cues
+}
+
 /**
  * Draw a motion clip at clip-local time `tUs` with the origin at the clip's centre (the caller has
  * already applied transform, animation, fade and blend).
@@ -98,6 +130,11 @@ export function drawMotionClip(
   const t = byId.get(clip.template)
   if (!t) return
   const pr = parseMotionParams(clip.template, clip.params)
+  // No stored timing (script-to-video stores it): follow the speech under the graphic.
+  if (t.reveal && pr.cues === undefined) {
+    const cues = spokenCues(p, clip)
+    if (cues) pr.cues = cues
+  }
   const own = typeof pr.accent === 'string' ? pr.accent : undefined
   const brand = p.brand?.colors?.[0]
   const { w, h } = motionSize(p, clip)

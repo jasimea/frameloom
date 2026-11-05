@@ -24,6 +24,7 @@ import { fitOverlay } from './layout'
 import { DEFAULT_TRANSITION_US, keyValue, upsertKey } from './looks'
 import { motionTemplate, parseMotionParams } from './motion'
 import { clipEnd, findClip, frameUs, sortClips } from './timeline'
+import { clearOfSpeech } from './transcript'
 
 /** Phase 4 editing commands: looks, motion, compositing and audio. Run them through History.apply(). */
 
@@ -118,7 +119,11 @@ export function addMotion(
   const t = motionTemplate(template)
   if (!t) return null
   const duration = Math.max(500_000, Math.round(opts.duration ?? t.defaultDuration * 1e6))
-  const start = Math.max(0, Math.round(at))
+  // Full-screen graphics (end cards) never hide someone speaking on camera: after their words.
+  const start =
+    t.layout === 'full' && !opts.background
+      ? clearOfSpeech(p, Math.max(0, Math.round(at)), duration)
+      : Math.max(0, Math.round(at))
   const track = opts.background
     ? backgroundTrack(p, start, duration)
     : trackWithRoom(p, ['overlay'], start, duration, 'overlay')

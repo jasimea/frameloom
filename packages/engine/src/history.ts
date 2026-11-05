@@ -76,6 +76,19 @@ export class History {
     return result as T
   }
 
+  /**
+   * Change data the app works out (e.g. where faces are), not the user: saved with the project but
+   * not an undo step. Undo/redo stay consistent because their patches never touch these fields.
+   */
+  annotate(recipe: Recipe) {
+    const next = produce(this.base, recipe)
+    if (next === this.base) return
+    this.base = next
+    this.current = next
+    this.revision++
+    this.emit()
+  }
+
   /** Show a change without recording it. Call apply() or cancelPreview() afterwards. */
   preview(recipe: Recipe) {
     this.current = produce(this.base, recipe)

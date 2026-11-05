@@ -333,3 +333,53 @@ describe('reveals timed to the narration', () => {
     expect(revealTimes(3, [2, 1, -1], 0.5, 1)).toEqual([2, 2, 3])
   })
 })
+
+describe('graphics and on-camera speech', () => {
+  function talking(kind: 'video' | 'audio') {
+    const p = emptyProject('p', 'x', '9:16')
+    addAsset(p, {
+      id: 'ast_talk',
+      kind,
+      name: 'talk',
+      mime: kind === 'video' ? 'video/mp4' : 'audio/wav',
+      size: 1,
+      duration: 10 * US,
+      width: kind === 'video' ? 1920 : 0,
+      height: kind === 'video' ? 1080 : 0,
+      hasAudio: true,
+      hasVideo: kind === 'video',
+    })
+    insertAsset(p, 'ast_talk', { at: 0 })
+    // Speech from 1 s to 9 s: "pack a towel and some snacks" then more talking.
+    const text = 'pack a towel and some snacks and then we keep talking until the end'.split(' ')
+    p.transcripts.ast_talk = {
+      language: 'en',
+      engine: 'test',
+      words: text.map((w, i) => [w, US + i * 500_000, US + i * 500_000 + 400_000] as [string, number, number]),
+    }
+    return p
+  }
+
+  it('a full-screen card asked for over someone talking on camera starts after their last word', () => {
+    const p = talking('video')
+    const id = addMotion(p, 'end-card', 6 * US, { duration: 3 * US })!
+    // The 14th word starts at 1 s + 13 × 0.5 s = 7.5 s and ends at 7.9 s; plus a 0.2 s gap.
+    expect(findClip(p, id)!.clip.start).toBe(8.1 * US)
+  })
+
+  it('a voiceover (no picture) does not push it', () => {
+    const p = talking('audio')
+    const id = addMotion(p, 'end-card', 6 * US, { duration: 3 * US })!
+    expect(findClip(p, id)!.clip.start).toBe(6 * US)
+  })
+
+  it('graphics added by hand or by the assistant are timed to the speech under them', async () => {
+    const { spokenCues } = await import('.')
+    const p = talking('video')
+    const id = addMotion(p, 'checklist', 0.5 * US, { duration: 4 * US, params: { items: ['Towel', 'Snacks'] } })!
+    const clip = findClip(p, id)!.clip
+    if (clip.type !== 'motion') throw new Error('not motion')
+    // towel at 2 s, snacks at 3.5 s on the timeline → relative to the clip start (0.5 s).
+    expect(spokenCues(p, clip)).toEqual([1.5, 3])
+  })
+})

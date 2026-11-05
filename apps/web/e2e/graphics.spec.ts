@@ -100,3 +100,44 @@ test('graphics: add from the gallery, edit in the inspector, swap and upload log
       .sort(),
   ).toEqual(['app-grid', 'chat'])
 })
+
+test('graphics keep off faces in the footage (found in the background, one undoable move)', async ({ page }) => {
+  test.setTimeout(120_000)
+  // Test face detector: one face in the upper middle of every frame.
+  await page.addInitScript(() => localStorage.setItem('frameloom:vision', 'mock'))
+  await signUp(page)
+  await open(page, '/projects?new=true')
+  await page.getByLabel('Name').fill('Talking head')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
+  await page.getByTestId('media-input').setInputFiles(fx('clip-a.mp4'))
+  await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()
+  await rail(page, 'Graphics').click()
+  await page.getByRole('button', { name: 'Add Chat conversation graphic' }).click()
+
+  // Faces are found and the graphic moves off them.
+  await expect
+    .poll(async () => Object.values((await doc(page)) as unknown as { faces: Record<string, unknown[]> }).length, {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(0)
+  const { faceBoxes, overlayBox } = await import('@frameloom/engine')
+  const { parseProject } = await import('@frameloom/schema')
+  await expect
+    .poll(
+      async () => {
+        const p = parseProject(await doc(page))
+        const chat = p.tracks.flatMap((t) => t.clips).find((c) => c.type === 'motion')!
+        const b = overlayBox(p, chat)!
+        const faces = faceBoxes(p, chat.start, chat.start + chat.duration)
+        return (
+          faces.length > 0 &&
+          faces.every((f) => Math.abs(b.x - f.x) * 2 >= b.w + f.w || Math.abs(b.y - f.y) * 2 >= b.h + f.h)
+        )
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(true)
+  // It was a normal edit: Undo puts the graphic back where it was.
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled()
+})

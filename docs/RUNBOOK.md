@@ -19,7 +19,7 @@ Set `vars.APP_URL` in `wrangler.jsonc` to the public URL (for example `https://a
 |---|---|---|
 | `BETTER_AUTH_SECRET` | sessions (`openssl rand -hex 32`) | **required** |
 | `OPENROUTER_API_KEY`, or `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` | assistant and AI tools | AI shows "not configured" |
-| `ELEVENLABS_API_KEY` | AI voiceover and dubbing | AI voice is unavailable |
+| `ELEVENLABS_API_KEY` | AI voiceover and dubbing (Text to Speech permission); cloud transcription (Speech to Text permission). Optional `ELEVENLABS_STT_USD_PER_HOUR` meters transcription cost against the AI budget | AI voice unavailable; captions transcribe on the device |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google" | email + password only |
 | `RESEND_API_KEY`, `EMAIL_FROM` | email confirmation, password reset, invite and notification emails | **effectively required**: people can't confirm their email, so they can't receive shares or accept invites, and can't reset a forgotten password |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_TEAM` | paid plans | billing page says it is not set up |

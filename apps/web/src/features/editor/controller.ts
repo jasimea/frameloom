@@ -33,7 +33,7 @@ import { del as idbDel, get as idbGet, set as idbSet } from 'idb-keyval'
 import { createStore } from 'zustand/vanilla'
 import { getTranscriber, type ModelKey, type TranscribeProgress } from '@/features/captions/transcriber'
 import { uploadAsset } from '@/features/media/uploader'
-import { focusPoint, prepareBackgroundRemoval, visionProcessors } from '@/features/vision/vision'
+import { detectFaces, focusPoint, prepareBackgroundRemoval, visionProcessors } from '@/features/vision/vision'
 import { saveProject } from '@/server/projects'
 
 export type SaveState = 'saved' | 'saving' | 'unsaved' | 'error' | 'conflict' | 'view'
@@ -142,6 +142,94 @@ export class EditorController {
     this.unsub = this.history.subscribe(() => this.onDocChange())
     for (const a of Object.values(doc.assets)) void this.prepareAsset(a)
     if (this.access === 'view') this.ui.setState({ save: 'view' })
+    else this.scheduleFaceScan()
+  }
+
+  // ── Faces (overlays keep clear of them) ─────────────────────────
+  private faceScan: Promise<void> | null = null
+  private faceTimer: ReturnType<typeof setTimeout> | null = null
+  private faceTried = new Set<string>()
+
+  /** Look for faces in videos on the timeline that haven't been scanned (in the background), once the project has graphics, stickers or titles. */
+  private scheduleFaceScan() {
+    if (this.access === 'view' || this.faceTimer || this.faceScan) return
+    // Faces only matter once there is something to place over the footage.
+    const hasOverlays = this.doc.tracks.some(
+      (t) => (t.kind === 'overlay' || t.kind === 'text') && t.clips.some((c) => c.type !== 'media'),
+    )
+    if (!hasOverlays) return
+    this.faceTimer = setTimeout(() => {
+      this.faceTimer = null
+      this.faceScan = this.scanFaces().finally(() => {
+        this.faceScan = null
+      })
+    }, 1500)
+  }
+
+  private async scanFaces() {
+    for (;;) {
+      const d = this.doc
+      const todo = [
+        ...new Set(
+          d.tracks
+            .filter((t) => t.kind === 'video' || t.kind === 'overlay')
+            .flatMap((t) => t.clips)
+            .flatMap((c) => (c.type === 'media' ? [c.assetId] : [])),
+        ),
+      ].filter((id) => !d.faces[id] && !this.faceTried.has(id) && d.assets[id]?.hasVideo)
+      if (!todo.length) return
+      const id = todo[0]!
+      this.faceTried.add(id)
+      try {
+        const samples = await this.findFaces(id)
+        this.history.annotate((doc) => {
+          doc.faces[id] = samples
+        })
+        if (samples.length) this.moveOverlaysOffFaces()
+      } catch {
+        // Face detection is a nicety: placement just won't know about faces for this video.
+      }
+    }
+  }
+
+  private async findFaces(assetId: string) {
+    const a = this.doc.assets[assetId]!
+    const n = Math.max(2, Math.min(30, Math.ceil(a.duration / 1e6)))
+    const samples: [number, number, number, number, number][] = []
+    for (let i = 0; i < n; i++) {
+      const src = Math.round((a.duration * (i + 0.5)) / n)
+      const frame = await this.frames.get(a, src).catch(() => null)
+      if (!frame) continue
+      for (const [x, y, w, h] of await detectFaces(frame.image, frame.width, frame.height))
+        samples.push([src, x, y, w, h])
+    }
+    return samples
+  }
+
+  /** Once faces are known, move any overlay sitting on one (one undoable step). */
+  private moveOverlaysOffFaces() {
+    const d = this.doc
+    const covering = d.tracks
+      .flatMap((t) => (t.kind === 'overlay' || t.kind === 'text' ? t.clips : []))
+      .filter((c) => (c.type === 'motion' || c.type === 'sticker' || c.type === 'text') && !c.keyframes.x?.length)
+      .filter((c) => {
+        const b = cmd.overlayBox(d, c)
+        return (
+          b &&
+          cmd
+            .faceBoxes(d, c.start, c.start + c.duration)
+            .some((f) => Math.abs(b.x - f.x) * 2 < b.w + f.w && Math.abs(b.y - f.y) * 2 < b.h + f.h)
+        )
+      })
+      .map((c) => c.id)
+    if (!covering.length) return
+    this.history.apply('Move graphics off faces', (doc) => {
+      for (const id of covering) {
+        const c = findClip(doc, id)?.clip
+        if (c) cmd.fitOverlay(doc, c)
+      }
+    })
+    void this.player?.renderExact()
   }
 
   get doc() {
@@ -374,9 +462,10 @@ export class EditorController {
   }
 
   /** Transcribe what's missing (on device) and rebuild captions in one undoable step. */
-  async generateCaptions(opts: { language: string | null; model: ModelKey; captions?: boolean }) {
+  async generateCaptions(opts: { language: string | null; model: ModelKey; captions?: boolean; fresh?: boolean }) {
     const job = (patch: Partial<CaptionJob>) => this.ui.setState((u) => ({ captionJob: { ...u.captionJob, ...patch } }))
-    const todo = this.untranscribed()
+    // `fresh`: transcribe again even what already has a transcript (e.g. after switching to the cloud).
+    const todo = opts.fresh ? this.speechAssets() : this.untranscribed()
     const hasSpeech = this.doc.tracks.some((t) =>
       t.clips.some((c) => c.type === 'media' && this.doc.assets[c.assetId]?.hasAudio),
     )
@@ -406,6 +495,24 @@ export class EditorController {
     })
     job({ status: n ? 'done' : 'error', progress: 1, message: n ? undefined : 'No speech was found in this video.' })
     return n
+  }
+
+  /** Every asset with audio on the timeline (for a fresh transcription). */
+  private speechAssets() {
+    const ids = new Set<string>()
+    for (const t of this.doc.tracks)
+      for (const c of t.clips)
+        if (c.type === 'media' && !c.muted && this.doc.assets[c.assetId]?.hasAudio) ids.add(c.assetId)
+    return [...ids]
+  }
+
+  /** Put the script that was actually read onto the transcript timings, then rebuild captions. */
+  applyScript(script: string) {
+    if (!timelineWords(this.doc).length) return 0
+    return this.edit('Fix captions from script', (d) => {
+      cmd.applyScript(d, script)
+      return buildCaptions(d)
+    })
   }
 
   regenerateCaptions(style?: Partial<CaptionStyle>) {
@@ -826,6 +933,7 @@ export class EditorController {
     }
     if (this.history.revision === this.savedRevision) return
     if (!this.ui.getState().playing) void this.player?.renderExact()
+    this.scheduleFaceScan()
     this.ui.setState({ save: 'unsaved' })
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = setTimeout(() => void this.saveNow(), 1200)

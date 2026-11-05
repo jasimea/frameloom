@@ -159,3 +159,29 @@ export async function focusPoint(image: CanvasImageSource, w: number, h: number,
   }
   return best ? { cx: best.cx, cy: best.cy } : null
 }
+
+/**
+ * Every face in a frame as [x, y, w, h], fractions (0–1) of the frame. Used to keep graphics, stickers
+ * and titles off people. The mock (tests) finds one face in the upper middle.
+ */
+export async function detectFaces(
+  image: CanvasImageSource,
+  w: number,
+  h: number,
+): Promise<[number, number, number, number][]> {
+  if (mock()) return [[0.4, 0.12, 0.2, 0.35]]
+  const det = await getFaceDetector()
+  let input: TexImageSource
+  if (image instanceof OffscreenCanvas || image instanceof ImageBitmap) input = image
+  else {
+    const c = new OffscreenCanvas(w, h)
+    c.getContext('2d')!.drawImage(image, 0, 0, w, h)
+    input = c
+  }
+  const out: [number, number, number, number][] = []
+  for (const d of det.detect(input).detections) {
+    const b = d.boundingBox
+    if (b) out.push([b.originX / w, b.originY / h, b.width / w, b.height / h])
+  }
+  return out
+}

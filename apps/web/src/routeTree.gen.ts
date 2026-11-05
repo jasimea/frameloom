@@ -47,6 +47,7 @@ import { Route as AppSettingsStorageRouteImport } from './routes/_app/settings/s
 import { Route as AppSettingsUsageRouteImport } from './routes/_app/settings/usage'
 import { Route as AppSettingsWorkspaceRouteImport } from './routes/_app/settings/workspace'
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
+import { Route as ApiAiTranscribeRouteImport } from './routes/api/ai/transcribe'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiDevMaintenanceRouteImport } from './routes/api/dev/maintenance'
 import { Route as ApiDevOutboxRouteImport } from './routes/api/dev/outbox'
@@ -250,6 +251,11 @@ const ApiAiChatRoute = ApiAiChatRouteImport.update({
   path: '/api/ai/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAiTranscribeRoute = ApiAiTranscribeRouteImport.update({
+  id: '/api/ai/transcribe',
+  path: '/api/ai/transcribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -349,6 +355,7 @@ export interface FileRoutesByFullPath {
   '/settings/usage': typeof AppSettingsUsageRoute
   '/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
+  '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
   '/api/dev/outbox': typeof ApiDevOutboxRoute
@@ -399,6 +406,7 @@ export interface FileRoutesByTo {
   '/settings/usage': typeof AppSettingsUsageRoute
   '/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
+  '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
   '/api/dev/outbox': typeof ApiDevOutboxRoute
@@ -452,6 +460,7 @@ export interface FileRoutesById {
   '/_app/settings/usage': typeof AppSettingsUsageRoute
   '/_app/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
+  '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
   '/api/dev/outbox': typeof ApiDevOutboxRoute
@@ -505,6 +514,7 @@ export interface FileRouteTypes {
     | '/settings/usage'
     | '/settings/workspace'
     | '/api/ai/chat'
+    | '/api/ai/transcribe'
     | '/api/auth/$'
     | '/api/dev/maintenance'
     | '/api/dev/outbox'
@@ -555,6 +565,7 @@ export interface FileRouteTypes {
     | '/settings/usage'
     | '/settings/workspace'
     | '/api/ai/chat'
+    | '/api/ai/transcribe'
     | '/api/auth/$'
     | '/api/dev/maintenance'
     | '/api/dev/outbox'
@@ -607,6 +618,7 @@ export interface FileRouteTypes {
     | '/_app/settings/usage'
     | '/_app/settings/workspace'
     | '/api/ai/chat'
+    | '/api/ai/transcribe'
     | '/api/auth/$'
     | '/api/dev/maintenance'
     | '/api/dev/outbox'
@@ -637,6 +649,7 @@ export interface RootRouteChildren {
   RenderIdRoute: typeof RenderIdRoute
   ReviewTokenRoute: typeof ReviewTokenRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
+  ApiAiTranscribeRoute: typeof ApiAiTranscribeRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiDevMaintenanceRoute: typeof ApiDevMaintenanceRoute
   ApiDevOutboxRoute: typeof ApiDevOutboxRoute
@@ -918,6 +931,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ai/transcribe': {
+      id: '/api/ai/transcribe'
+      path: '/api/ai/transcribe'
+      fullPath: '/api/ai/transcribe'
+      preLoaderRoute: typeof ApiAiTranscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -1098,6 +1118,7 @@ const rootRouteChildren: RootRouteChildren = {
   RenderIdRoute: RenderIdRoute,
   ReviewTokenRoute: ReviewTokenRoute,
   ApiAiChatRoute: ApiAiChatRoute,
+  ApiAiTranscribeRoute: ApiAiTranscribeRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiDevMaintenanceRoute: ApiDevMaintenanceRoute,
   ApiDevOutboxRoute: ApiDevOutboxRoute,

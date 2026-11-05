@@ -1,6 +1,7 @@
 export * from './audio-analysis'
 export * from './commands'
 export * from './creative'
+export * from './faces'
 export * from './history'
 export * from './layout'
 export * from './looks'

@@ -1,4 +1,5 @@
 import type { Clip, MotionClip, Project } from '@frameloom/schema'
+import { faceBoxes } from './faces'
 import { isFullFrame, motionSize } from './motion'
 
 /**
@@ -130,7 +131,7 @@ export function fitMotionInto(p: Project, c: MotionClip, r: Region) {
 /** Titles anchor the layout; graphics avoid titles; stickers avoid both. */
 const RANK: Partial<Record<Clip['type'], number>> = { text: 0, motion: 1, sticker: 2 }
 
-/** Boxes of overlays shown at the same time as `c` that it must stay clear of. */
+/** Boxes `c` must stay clear of while it is shown: overlays above it in precedence, and faces. */
 export function obstaclesFor(p: Project, c: Clip): Box[] {
   const rank = RANK[c.type]
   if (rank === undefined) return []
@@ -146,6 +147,8 @@ export function obstaclesFor(p: Project, c: Clip): Box[] {
       if (b) out.push(b)
     }
   }
+  // Faces in the footage under it: nothing should cover someone's face.
+  out.push(...faceBoxes(p, c.start, c.start + c.duration))
   return out
 }
 

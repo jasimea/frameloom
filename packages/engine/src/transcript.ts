@@ -83,6 +83,119 @@ export function timelineWords(p: Project): TimelineWord[] {
   return out
 }
 
+/** Words spoken on camera (from clips with video), where covering the picture would hide the speaker. */
+export function onCameraWords(p: Project): TimelineWord[] {
+  return timelineWords(p).filter((w) => p.assets[w.assetId]?.hasVideo)
+}
+
+/**
+ * The earliest start ≥ `start` at which something `duration` long covers no on-camera speech: a
+ * full-screen card asked for over someone talking moves to just after their last overlapping word.
+ */
+export function clearOfSpeech(p: Project, start: number, duration: number, gapUs = 200_000) {
+  const words = onCameraWords(p)
+  let s = start
+  for (let guard = 0; guard < 100; guard++) {
+    const hit = words.filter((w) => w.start < s + duration && w.end > s)
+    if (!hit.length) return s
+    s = Math.max(...hit.map((w) => w.end)) + gapUs
+  }
+  return s
+}
+
+// ── Correct a transcript with the script that was actually read ──────────
+const lev = (a: string, b: string) => {
+  if (a === b) return 0
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0]!
+    row[0] = i
+    for (let j = 1; j <= b.length; j++) {
+      const cur = row[j]!
+      row[j] = Math.min(row[j]! + 1, row[j - 1]! + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = cur
+    }
+  }
+  return row[b.length]!
+}
+/** 0 = same word, 1 = unrelated (normalised edit distance). */
+const wordCost = (a: string, b: string) => {
+  const x = normalizeWord(a)
+  const y = normalizeWord(b)
+  if (!x || !y) return 1
+  return lev(x, y) / Math.max(x.length, y.length)
+}
+
+/**
+ * Put the script's words onto the transcript's timing. Returns one text per transcript word ('' =
+ * drop it): matched words take the script's spelling, misheard runs ("a frame -done" for
+ * "Frameloom") collapse onto their best-matching word, and script words the recognizer missed join
+ * the nearest timed word. Classic edit-distance alignment with a similarity-weighted substitution.
+ */
+export function alignScript(heard: string[], script: string): string[] {
+  const said = script.split(/\s+/).filter(Boolean)
+  const n = heard.length
+  const m = said.length
+  if (!n) return []
+  if (!m) return heard.map(() => '')
+  const GAP = 0.7
+  const cost: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0))
+  for (let i = 1; i <= n; i++) cost[i]![0] = i * GAP
+  for (let j = 1; j <= m; j++) cost[0]![j] = j * GAP
+  for (let i = 1; i <= n; i++)
+    for (let j = 1; j <= m; j++)
+      cost[i]![j] = Math.min(
+        cost[i - 1]![j - 1]! + wordCost(heard[i - 1]!, said[j - 1]!) * 1.4,
+        cost[i - 1]![j]! + GAP,
+        cost[i]![j - 1]! + GAP,
+      )
+  // Walk back: each heard word gets the script words aligned to it.
+  const out: string[][] = heard.map(() => [])
+  const orphans: { at: number; word: string }[] = []
+  let i = n
+  let j = m
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && cost[i]![j] === cost[i - 1]![j - 1]! + wordCost(heard[i - 1]!, said[j - 1]!) * 1.4) {
+      out[i - 1]!.unshift(said[j - 1]!)
+      i--
+      j--
+    } else if (i > 0 && (j === 0 || cost[i]![j] === cost[i - 1]![j]! + GAP)) i--
+    else {
+      // A script word nobody heard: attach it to the timed word before it (or the first one).
+      orphans.push({ at: Math.max(0, i - 1), word: said[j - 1]! })
+      j--
+    }
+  }
+  // Orphans were collected back to front; attach in reading order.
+  for (const o of orphans.reverse()) out[o.at]!.push(o.word)
+  return out.map((ws) => ws.join(' '))
+}
+
+/**
+ * Replace the words of every transcript on the timeline with the script (in timeline order), keeping
+ * the recognizer's timings. Words the script doesn't contain are dropped.
+ */
+export function applyScript(p: Project, script: string) {
+  const order = speechClips(p)
+    .sort((a, b) => a.clip.start - b.clip.start)
+    .map((x) => x.clip.assetId)
+  const assets = [...new Set(order)]
+  const all = assets.flatMap((id) => p.transcripts[id]!.words.map((w) => ({ id, w })))
+  const texts = alignScript(
+    all.map((x) => x.w[0]),
+    script,
+  )
+  for (const id of assets) {
+    const t = p.transcripts[id]!
+    t.words = all
+      .map((x, k) => ({ ...x, text: texts[k]! }))
+      .filter((x) => x.id === id && x.text)
+      .map((x) => [x.text, x.w[1], x.w[2]] as [string, number, number])
+    t.engine = `${t.engine}+script`
+  }
+  return all.length
+}
+
 /** Group words into caption phrases. */
 export function groupPhrases(words: TimelineWord[], opts: { maxWords: number; maxDurUs?: number; gapUs?: number }) {
   const maxDur = opts.maxDurUs ?? 3_000_000

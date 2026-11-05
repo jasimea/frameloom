@@ -361,6 +361,9 @@ export const Canvas = z.object({
 })
 export type Canvas = z.infer<typeof Canvas>
 
+export const FaceSample = z.tuple([z.number().int().nonnegative(), z.number(), z.number(), z.number(), z.number()])
+export type FaceSample = z.infer<typeof FaceSample>
+
 export const Project = z.object({
   version: z.literal(SCHEMA_VERSION),
   id: z.string(),
@@ -371,6 +374,11 @@ export const Project = z.object({
   tracks: z.array(Track),
   /** Keyed by asset id. */
   transcripts: z.record(z.string(), Transcript).default({}),
+  /**
+   * Faces found in each video asset, sampled through it: [source µs, x, y, w, h], the box as 0–1
+   * fractions of the frame. Overlays keep clear of them. Worked out by the app, not authored.
+   */
+  faces: z.record(z.string(), z.array(FaceSample)).default({}),
   captionStyle: CaptionStyle.default(defaultCaptionStyle),
   /** Brand kit applied to this project (a snapshot, so the editor works offline). */
   brand: z
@@ -413,6 +421,7 @@ export function emptyProject(id: string, name: string, aspect: AspectKey = '9:16
     canvas: { width: a.width, height: a.height, fps, background: '#000000' },
     assets: {},
     transcripts: {},
+    faces: {},
     captionStyle: defaultCaptionStyle(),
     beats: {},
     brand: null,
