@@ -24,6 +24,9 @@ import { type AspectKey, type Asset, emptyProject, type Project, type Transcript
 import { produce } from 'immer'
 import type { Scene } from '@/server/ai-tools'
 
+/** Pause after each narrated scene's voice. */
+export const SCENE_BREATH = 350_000
+
 export interface StoryScene extends Scene {
   /** Library media matched to the scene's visual keywords. */
   media: (Asset & { thumbnail?: string | null }) | null
@@ -83,9 +86,15 @@ export function buildScriptDoc(
     let prevMedia: string | null = null
     /** Motion graphics to fit once captions exist, and whether their scene has a title above. */
     const graphics: { id: string; title: boolean }[] = []
+    /** Full-screen graphics (end cards): captions are hidden under them. */
+    const fullRanges: [number, number][] = []
+    /** The running moving background, extended across back-to-back scenes without footage. */
+    let backdrop: string | null = null
     for (const s of scenes) {
       const voice = s.voice ?? null
-      const dur = Math.round(Math.max(s.seconds * US, voice ? voice.duration + 300_000 : 0))
+      // A narrated scene lasts as long as its voice plus a short breath, so there is no dead air
+      // (the model's seconds are an estimate). Without a voice, the planned length is used.
+      const dur = Math.round(voice ? voice.duration + SCENE_BREATH : s.seconds * US)
       // Visual
       let clipId: string | null = null
       if (s.media) {
@@ -113,25 +122,40 @@ export function buildScriptDoc(
         }
         prevMedia = clipId
       } else prevMedia = null
-      // No footage: a soft moving background in the brand colour instead of a flat empty one.
-      if (!s.media) addMotion(doc, 'backdrop', t, { duration: dur, background: true, fit: false })
+      // No footage: a soft moving background in the brand colour instead of a flat empty one, one
+      // continuous clip across consecutive scenes so its motion never restarts at a cut.
+      if (!s.media) {
+        const prev = backdrop ? findClip(doc, backdrop)?.clip : null
+        if (prev && prev.start + prev.duration === t) prev.duration += dur
+        else backdrop = addMotion(doc, 'backdrop', t, { duration: dur, background: true, fit: false })
+      } else backdrop = null
       // Motion graphic for the whole scene (full-screen ones replace the title: they carry their own).
       const g = s.graphic && motionTemplate(s.graphic.template) ? s.graphic : null
       const full = !!g && isFullFrame(g)
+      const titled = !!s.title.trim() && !full
       if (g) {
-        const id = addMotion(doc, g.template, t, { duration: dur, params: g.params, fit: false })
-        if (id) graphics.push({ id, title: !!s.title.trim() && !full })
+        // One heading per scene: a titled scene's graphic drops its own heading.
+        const heading = motionTemplate(g.template)?.heading
+        const params = titled && heading ? { ...g.params, [heading]: '' } : g.params
+        const id = addMotion(doc, g.template, t, { duration: dur, params, fit: false })
+        if (id) graphics.push({ id, title: titled })
+        if (full) fullRanges.push([t, t + dur])
       }
-      // Scene title
-      if (s.title.trim() && !full) {
+      // Scene title. With nothing else to look at (no footage, no graphic), the title is the visual:
+      // centred, larger, on screen for the whole scene. Otherwise a short title at the top.
+      if (titled) {
+        const textOnly = !s.media && !g
         const id = addText(doc, {
           text: s.title,
           at: t,
-          duration: Math.min(dur, 3 * US),
-          y: -Math.round(H * 0.3),
-          style: { fontSize: Math.round(shortEdge(doc) * 0.08), fontWeight: 800 },
+          duration: textOnly ? dur : Math.min(dur, 3 * US),
+          y: textOnly ? 0 : -Math.round(H * 0.3),
+          style: { fontSize: Math.round(shortEdge(doc) * (textOnly ? 0.11 : 0.08)), fontWeight: 800 },
         })
-        setAnimation(doc, id, { in: { kind: 'pop', duration: 400_000 }, out: { kind: 'fade', duration: 300_000 } })
+        setAnimation(doc, id, {
+          in: { kind: textOnly ? 'slide-up' : 'pop', duration: textOnly ? 500_000 : 400_000 },
+          out: { kind: 'fade', duration: 300_000 },
+        })
       }
       // Voice (captions come from it) or the narration as on-screen text.
       if (voice) {
@@ -160,6 +184,14 @@ export function buildScriptDoc(
     if (scenes.some((s) => s.voice)) {
       doc.captionStyle = { ...doc.captionStyle, preset: 'bold-pop', position: 'bottom' }
       buildCaptions(doc)
+      // A full-screen end card already shows its message; captions under it would repeat it.
+      if (fullRanges.length)
+        for (const track of doc.tracks)
+          if (track.kind === 'caption')
+            track.clips = track.clips.filter((c) => {
+              const mid = c.start + c.duration / 2
+              return !fullRanges.some(([a, b]) => mid >= a && mid < b)
+            })
     }
     if (o.music) {
       addAsset(doc, o.music)

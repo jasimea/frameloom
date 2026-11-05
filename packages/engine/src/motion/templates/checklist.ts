@@ -26,6 +26,7 @@ export const checklist: MotionTemplate<Params> = {
     { key: 'items', label: 'Items', kind: 'list', max: 6, item: 'Item' },
     { key: 'accent', label: 'Tick colour', kind: 'color' },
   ],
+  heading: 'title',
   defaultDuration: 4,
   layout: 'box',
   size: (p, pr) => {

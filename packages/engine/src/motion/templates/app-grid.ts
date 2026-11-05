@@ -58,6 +58,7 @@ export const appGrid: MotionTemplate<Params> = {
     },
     { key: 'accent', label: 'Accent', kind: 'color' },
   ],
+  heading: 'title',
   requires: ['apps'],
   defaultDuration: 3,
   layout: 'box',
