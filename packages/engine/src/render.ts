@@ -9,6 +9,7 @@ import type {
   Transition,
 } from '@frameloom/schema'
 import { coverSize, nextAdjacent, previousAdjacent, timelineBeats } from './creative'
+import { captionBaseY, captionFontSize } from './layout'
 import {
   type AnimState,
   animAt,
@@ -925,7 +926,8 @@ export const isRtlText = (s: string) => RTL.test(s)
 /** Layout of caption words into centred lines (project coordinates, relative to the caption centre). */
 export function captionLayout(ctx: Ctx2D, project: Project, clip: CaptionClip) {
   const st = project.captionStyle
-  const size = Math.round(st.size * project.canvas.width)
+  // Short edge, so captions are the same size in 16:9 as in 9:16.
+  const size = captionFontSize(project)
   const mono = st.preset === 'typewriter'
   const weight = st.preset === 'minimal' ? 600 : st.preset === 'typewriter' ? 500 : 800
   ctx.font = `${weight} ${size}px ${mono ? '"Geist Mono Variable", ui-monospace, monospace' : '"Geist Variable", system-ui, sans-serif'}`
@@ -954,10 +956,7 @@ export function captionLayout(ctx: Ctx2D, project: Project, clip: CaptionClip) {
 }
 
 export function captionCenterY(project: Project, clip: Pick<Clip, 'transform'>) {
-  const H = project.canvas.height
-  const pos = project.captionStyle.position
-  const base = pos === 'top' ? H * 0.2 : pos === 'middle' ? H * 0.5 : H * (H > project.canvas.width ? 0.7 : 0.82)
-  return base + clip.transform.y
+  return captionBaseY(project) + clip.transform.y
 }
 
 function drawCaption(ctx: Ctx2D, project: Project, clip: CaptionClip, t: number, alpha: number) {

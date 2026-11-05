@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { aiMock } from '@/features/ai-tools/common'
+import { TestVoiceNotice } from '@/features/ai-tools/test-voice-notice'
 import { buildTranslatedDoc, captionClips, captionText, TARGET_LANGUAGES } from '@/features/ai-tools/translate'
 import { type JobResult, startJob, useJobs } from '@/features/jobs/store'
 import { cn } from '@/lib/utils'
@@ -161,7 +162,7 @@ function Dub() {
                 icon: canDub ? Mic : MicOff,
                 title: 'Captions + AI dub',
                 text: canDub
-                  ? `A new voice track in each language (${caps?.ttsProvider === 'test' ? 'test voice' : 'ElevenLabs'}); the original voice is turned down.`
+                  ? `A new voice track in each language (${caps?.ttsProvider === 'test' ? 'test tone, see the note below' : 'ElevenLabs'}); the original voice is turned down.`
                   : 'Needs a voice provider: add ELEVENLABS_API_KEY to the server.',
               },
             ] as const
@@ -186,6 +187,7 @@ function Dub() {
             </button>
           ))}
         </div>
+        {mode === 'dub' && caps?.ttsProvider === 'test' && <TestVoiceNotice />}
 
         <div className="flex items-center gap-3">
           <Button

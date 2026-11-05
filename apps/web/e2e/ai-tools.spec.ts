@@ -1,7 +1,15 @@
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Page, test } from '@playwright/test'
 import { open, signUp } from './helpers'
 
+const voiceKey = (() => {
+  try {
+    return /^ELEVENLABS_API_KEY=\S+/m.test(readFileSync(join(import.meta.dirname, '..', '.dev.vars'), 'utf8'))
+  } catch {
+    return false
+  }
+})()
 const fx = (name: string) => join(import.meta.dirname, 'fixtures', name)
 
 type Clip = {
@@ -16,6 +24,8 @@ type Clip = {
   keyframes?: Record<string, unknown[] | undefined>
   words?: { text: string }[]
   text?: string
+  transform?: { x: number; y: number }
+  style?: { fontSize: number }
 }
 type Doc = {
   name: string
@@ -93,6 +103,9 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
     // Footage was matched from the library (names contain "clip" / "still").
     await expect(page.getByRole('button', { name: 'Choose media for scene 1' }).locator('img')).toBeVisible()
     await page.getByLabel('Scene 2 narration').fill('Brewed cold for twenty hours, so it is smooth and never bitter.')
+    // Without a voice key the page says plainly that the voice will be a test tone. (Tests always use
+    // the test voice; with a real key configured locally the notice is rightly absent.)
+    if (!voiceKey) await expect(page.getByTestId('test-voice-notice')).toContainText('test tone, not a real voice')
     await page.getByTestId('build-video').click()
     await expect(page).toHaveURL(/\/edit\//, { timeout: 90_000 })
     await editorReady(page)
@@ -101,11 +114,34 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
     expect(clipsOf(d, 'text').map((c) => c.text)).toEqual(['Wait for it', 'The secret', 'Try it today'])
     const voices = clipsOf(d, 'audio').filter((c) => c.name === 'Voiceover')
     expect(voices).toHaveLength(3)
+    expect(d.assets[voices[0]!.assetId!]!.name).toContain('(test tone)')
+    // Captions use the voice's own word timings (the test tone's first word starts at 0.15 s).
+    const t0 = await page.evaluate(
+      (id) =>
+        (
+          window as unknown as {
+            __frameloom: { doc: { transcripts: Record<string, { words: [string, number, number][] }> } }
+          }
+        ).__frameloom.doc.transcripts[id]!.words[0],
+      voices[0]!.assetId!,
+    )
+    expect(t0[1]).toBe(150_000)
     expect(clipsOf(d, 'video').length).toBeGreaterThanOrEqual(2)
     const captionText = clipsOf(d, 'caption')
       .flatMap((c) => c.words!.map((w) => w.text))
       .join(' ')
     expect(captionText).toContain('twenty hours')
+
+    // Switching 9:16 → 16:9 reflows the titles: all stay fully inside the frame.
+    await page.getByRole('combobox', { name: 'Aspect ratio' }).click()
+    await page.getByRole('option', { name: 'Landscape 16:9' }).click()
+    const wide = await doc(page)
+    expect(wide.canvas).toEqual(expect.objectContaining({ width: 1920, height: 1080 }))
+    for (const c of clipsOf(wide, 'text')) {
+      const half = (c.style!.fontSize * 1.25) / 2
+      expect(c.transform!.y - half).toBeGreaterThanOrEqual(-540)
+      expect(c.transform!.y + half).toBeLessThanOrEqual(540)
+    }
   })
 
   test('translate captions, dub with an AI voice, add B-roll, and write post text', async ({ page }) => {

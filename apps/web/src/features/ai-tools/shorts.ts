@@ -11,6 +11,7 @@ import {
   projectDuration,
   reframeKeyframes,
   setAnimation,
+  shortEdge,
 } from '@frameloom/engine'
 import { FrameStore } from '@frameloom/engine/browser'
 import {
@@ -100,7 +101,7 @@ export async function buildShortDoc(
       duration: Math.min(3_000_000, clip.duration),
       y: -Math.round(doc.canvas.height * 0.3),
       style: {
-        fontSize: Math.round(doc.canvas.width * 0.075),
+        fontSize: Math.round(shortEdge(doc) * 0.075),
         fontWeight: 800,
         background: '#facc15',
         color: '#0a0a0a',

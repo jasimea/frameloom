@@ -19,6 +19,7 @@ import {
 } from '@frameloom/schema'
 import { current, isDraft } from 'immer'
 import { envelopeAt } from './audio-analysis'
+import { fitOverlay } from './layout'
 import { shiftKeyframes, splitKeyframes } from './looks'
 import { clipEnd, findClip, findTrack, frameUs, isFree, sortClips, trackEnd } from './timeline'
 
@@ -381,10 +382,30 @@ export function setSpeed(p: Project, id: string, speed: number) {
   }
 }
 
+/**
+ * Change the canvas shape and reflow everything on it: positions keep their place relative to the
+ * frame (a title 30% above centre stays 30% above centre), text keeps its size relative to the short
+ * edge, and titles and stickers are nudged back inside the safe area and off the captions.
+ */
 export function setAspect(p: Project, aspect: AspectKey) {
   const a = ASPECTS[aspect]
+  const { width: w0, height: h0 } = p.canvas
+  if (w0 === a.width && h0 === a.height) return
+  const sx = a.width / w0
+  const sy = a.height / h0
+  const k = Math.min(a.width, a.height) / Math.min(w0, h0)
   p.canvas.width = a.width
   p.canvas.height = a.height
+  for (const t of p.tracks)
+    for (const c of t.clips) {
+      c.transform.x = Math.round(c.transform.x * sx)
+      c.transform.y = Math.round(c.transform.y * sy)
+      for (const kf of c.keyframes.x ?? []) kf.v = Math.round(kf.v * sx)
+      for (const kf of c.keyframes.y ?? []) kf.v = Math.round(kf.v * sy)
+      if (c.type === 'text') c.style.fontSize = Math.max(8, Math.round(c.style.fontSize * k))
+      if ((c.type === 'text' || c.type === 'sticker') && !c.keyframes.x?.length && !c.keyframes.y?.length)
+        fitOverlay(p, c)
+    }
 }
 
 export function renameProject(p: Project, name: string) {

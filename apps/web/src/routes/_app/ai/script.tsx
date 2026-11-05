@@ -18,6 +18,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { aiMock } from '@/features/ai-tools/common'
 import { buildScriptDoc, matchMedia, type StoryScene, scriptDuration } from '@/features/ai-tools/script'
+import { TestVoiceNotice } from '@/features/ai-tools/test-voice-notice'
 import { startJob, useJobs } from '@/features/jobs/store'
 import { AssetThumb, LibraryPicker } from '@/features/media/library-picker'
 import { aiCapabilities, createProjectFromDoc, synthesizeSpeech, writeScript } from '@/server/ai-tools'
@@ -301,6 +302,7 @@ function ScriptToVideo() {
             Add scene
           </Button>
 
+          {caps?.ttsProvider === 'test' && voice && <TestVoiceNotice />}
           <div className="flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4">
             <div className="flex items-center gap-2 text-sm">
               <Switch id="voice" checked={voice && canVoice} onCheckedChange={setVoice} disabled={!canVoice} />
@@ -313,7 +315,6 @@ function ScriptToVideo() {
                   Needs a voice provider (ELEVENLABS_API_KEY on the server).
                 </span>
               )}
-              {caps?.ttsProvider === 'test' && <span className="text-xs text-muted-foreground">(test voice)</span>}
             </div>
             <div className="flex items-center gap-2 text-sm">
               <Music className="size-4 text-muted-foreground" />

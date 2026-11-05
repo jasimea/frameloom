@@ -6,14 +6,16 @@ import {
   buildCaptions,
   duckMusic,
   findClip,
+  fitAllOverlays,
   insertAsset,
   projectDuration,
   setAnimation,
   setKeyframe,
   setTransition,
+  shortEdge,
   updateClip,
 } from '@frameloom/engine'
-import { type AspectKey, type Asset, emptyProject, type Project, US } from '@frameloom/schema'
+import { type AspectKey, type Asset, emptyProject, type Project, type TranscriptWord, US } from '@frameloom/schema'
 import { produce } from 'immer'
 import type { Scene } from '@/server/ai-tools'
 
@@ -21,7 +23,8 @@ export interface StoryScene extends Scene {
   /** Library media matched to the scene's visual keywords. */
   media: (Asset & { thumbnail?: string | null }) | null
   /** Generated voiceover for the narration (filled during build). */
-  voice?: Asset | null
+  /** The recorded voice, with the provider's word timings when it gave them. */
+  voice?: (Asset & { words?: TranscriptWord[] }) | null
 }
 
 /** Score library items against a scene's keywords (names and tags). */
@@ -110,19 +113,21 @@ export function buildScriptDoc(
           at: t,
           duration: Math.min(dur, 3 * US),
           y: -Math.round(H * 0.3),
-          style: { fontSize: Math.round(doc.canvas.width * 0.08), fontWeight: 800 },
+          style: { fontSize: Math.round(shortEdge(doc) * 0.08), fontWeight: 800 },
         })
         setAnimation(doc, id, { in: { kind: 'pop', duration: 400_000 }, out: { kind: 'fade', duration: 300_000 } })
       }
       // Voice (captions come from it) or the narration as on-screen text.
       if (voice) {
-        addAsset(doc, voice)
+        const { words: spoken, ...voiceAsset } = voice
+        addAsset(doc, voiceAsset)
         const vid = insertAsset(doc, voice.id, { at: t })
         updateClip(doc, vid, { name: 'Voiceover' })
         doc.transcripts[voice.id] = {
           language: 'auto',
           engine: 'script',
-          words: voiceWords(s.narration, voice.duration),
+          // The voice provider's own word timings when it gives them; otherwise spread evenly.
+          words: spoken?.length ? spoken : voiceWords(s.narration, voice.duration),
         }
       } else if (s.narration.trim()) {
         const id = addText(doc, {
@@ -130,7 +135,7 @@ export function buildScriptDoc(
           at: t,
           duration: dur,
           y: Math.round(H * 0.24),
-          style: { fontSize: Math.round(doc.canvas.width * 0.045), fontWeight: 600, background: '#0a0a0aCC' },
+          style: { fontSize: Math.round(shortEdge(doc) * 0.045), fontWeight: 600, background: '#0a0a0aCC' },
         })
         setAnimation(doc, id, { in: { kind: 'fade', duration: 300_000 } })
       }
@@ -158,6 +163,8 @@ export function buildScriptDoc(
     }
     for (const a of o.brandAssets ?? []) if (!doc.assets[a.id]) addAsset(doc, a)
     if (o.brand) applyBrand(doc, o.brand)
+    // Keep titles inside the frame and off the captions.
+    fitAllOverlays(doc)
   })
 }
 

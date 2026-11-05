@@ -8,6 +8,7 @@ import {
   deleteClips,
   EMOJI_STICKERS,
   findClip,
+  fitOverlay,
   moveClip,
   projectDuration,
   pruneTracks,
@@ -275,10 +276,12 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
       after((i) => {
         const W = ed.doc.canvas.width
         const H = ed.doc.canvas.height
-        const fontSize = Math.round(W * (i.kind === 'title' ? 0.085 : i.kind === 'subtitle' ? 0.055 : 0.04))
+        const fontSize = Math.round(
+          Math.min(W, H) * (i.kind === 'title' ? 0.085 : i.kind === 'subtitle' ? 0.055 : 0.04),
+        )
         const y = i.position === 'top' ? -H * 0.32 : i.position === 'middle' ? 0 : H * 0.22
-        const textId = apply(`Add text "${i.text.slice(0, 24)}"`, (d) =>
-          addText(d, {
+        const textId = apply(`Add text "${i.text.slice(0, 24)}"`, (d) => {
+          const tid = addText(d, {
             text: i.text,
             at: US(i.start_sec),
             duration: US(i.duration_sec ?? 3),
@@ -289,8 +292,10 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
               ...(i.color ? { color: i.color } : {}),
               ...(i.highlight_box ? { background: i.highlight_box, color: i.color ?? '#0a0a0a' } : {}),
             },
-          }),
-        )
+          })
+          fitOverlay(d, findClip(d, tid)!.clip)
+          return tid
+        })
         return ok(`Added "${i.text}" at ${i.start_sec}s`, textId)
       }),
     ),
@@ -434,14 +439,17 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
             `Unknown sticker "${sticker}". Use an emoji or one of: ${SHAPE_STICKERS.map((x) => x.id).join(', ')}`,
           )
         const { x: px, y: py } = placeAt(position, ed.doc.canvas.width, ed.doc.canvas.height)
-        const stickerId = apply('Add sticker', (d) =>
-          addSticker(d, id, US(start_sec), {
+        const stickerId = apply('Add sticker', (d) => {
+          const sid = addSticker(d, id, US(start_sec), {
             duration: US(duration_sec),
             x: px,
             y: py,
             color: color && /^#[0-9a-f]{3,8}$/i.test(color) ? color : undefined,
-          }),
-        )
+          })
+          // Fully on screen and off the captions.
+          fitOverlay(d, findClip(d, sid)!.clip)
+          return sid
+        })
         return ok(`Added a ${shape?.label ?? raw} sticker at ${start_sec}s`, stickerId)
       }),
     ),
@@ -556,6 +564,10 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
           if (scale !== undefined) {
             updateClip(d, clip_id, { transform: { scale } })
             changes.push(`${Math.round(scale * 100)}% size`)
+          }
+          if (position || scale !== undefined) {
+            const c = findClip(d, clip_id)?.clip
+            if (c && (c.type === 'text' || c.type === 'sticker')) fitOverlay(d, c)
           }
           if (text !== undefined) {
             updateClip(d, clip_id, { text })

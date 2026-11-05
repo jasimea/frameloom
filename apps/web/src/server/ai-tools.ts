@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { type Asset, parseProject } from '@frameloom/schema'
+import { type Asset, parseProject, type TranscriptWord } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestUrl } from '@tanstack/react-start/server'
 import { and, eq, inArray } from 'drizzle-orm'
@@ -10,6 +10,7 @@ import { HttpError, requireActor, requireEditor } from './guard'
 import { aiServices, completeJson } from './llm.server'
 import { insertProject } from './projects.server'
 import { uid } from './util'
+import { alignmentWords } from './voice-align'
 
 /**
  * Server side of the AI tools. Heavy media work (transcription, face tracking, rendering) runs in
@@ -283,7 +284,13 @@ function testSpeech(text: string) {
   const out = new Uint8Array(44 + data.length)
   out.set(new Uint8Array(h.buffer), 0)
   out.set(data, 44)
-  return { bytes: out, mime: 'audio/wav', ext: 'wav', duration: n / rate, words: words.length }
+  // Exact timings of each beep, so captions line up with the tone.
+  const timings: TranscriptWord[] = words.map((w, i) => [
+    w,
+    Math.round((0.15 + i * per) * 1e6),
+    Math.round((0.15 + i * per + 0.26) * 1e6),
+  ])
+  return { bytes: out, mime: 'audio/wav', ext: 'wav', duration: n / rate, words: timings }
 }
 
 const DEFAULT_VOICE = 'EXAVITQu4vr4xnSDxMaL'
@@ -299,15 +306,17 @@ export const synthesizeSpeech = createServerFn({ method: 'POST' })
       mock: z.boolean().optional(),
     }),
   )
-  .handler(async ({ data }): Promise<Asset> => {
+  .handler(async ({ data }): Promise<Asset & { words?: TranscriptWord[]; testTone?: boolean }> => {
     const actor = await requireEditor()
-    let audio: { bytes: Uint8Array; mime: string; ext: string; duration: number }
+    let audio: { bytes: Uint8Array; mime: string; ext: string; duration: number; words?: TranscriptWord[] }
+    let testTone = false
     if (env.ELEVENLABS_API_KEY && !(data.mock && mockAllowed())) {
+      // with-timestamps: the audio plus per-character timings, so captions follow the real voice.
       const res = await fetch(
-        `https://api.elevenlabs.io/v1/text-to-speech/${data.voiceId ?? DEFAULT_VOICE}?output_format=mp3_44100_128`,
+        `https://api.elevenlabs.io/v1/text-to-speech/${data.voiceId ?? DEFAULT_VOICE}/with-timestamps?output_format=mp3_44100_128`,
         {
           method: 'POST',
-          headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'content-type': 'application/json', accept: 'audio/mpeg' },
+          headers: { 'xi-api-key': env.ELEVENLABS_API_KEY, 'content-type': 'application/json' },
           body: JSON.stringify({
             text: data.text,
             model_id: 'eleven_multilingual_v2',
@@ -316,17 +325,39 @@ export const synthesizeSpeech = createServerFn({ method: 'POST' })
           signal: AbortSignal.timeout(90_000),
         },
       )
-      if (!res.ok) throw new HttpError(502, `The voice service answered ${res.status}`)
-      const bytes = new Uint8Array(await res.arrayBuffer())
+      if (!res.ok) {
+        // Pass on ElevenLabs' reason (e.g. a key without the Text to Speech permission, or no credits left).
+        const err = (await res.json().catch(() => null)) as { detail?: { message?: string } | string } | null
+        const why = typeof err?.detail === 'string' ? err.detail : err?.detail?.message
+        throw new HttpError(
+          502,
+          res.status === 401
+            ? `ElevenLabs refused the API key${why ? `: ${why}` : ''}. It needs the Text to Speech permission.`
+            : `The voice service answered ${res.status}${why ? `: ${why}` : ''}`,
+        )
+      }
+      const body = (await res.json()) as {
+        audio_base64: string
+        alignment?: Parameters<typeof alignmentWords>[0] | null
+      }
+      const bytes = Uint8Array.from(atob(body.audio_base64), (c) => c.charCodeAt(0))
       // 128 kbps constant bitrate → duration from size.
-      audio = { bytes, mime: 'audio/mpeg', ext: 'mp3', duration: (bytes.length * 8) / 128_000 }
+      audio = {
+        bytes,
+        mime: 'audio/mpeg',
+        ext: 'mp3',
+        duration: (bytes.length * 8) / 128_000,
+        words: body.alignment ? alignmentWords(body.alignment) : undefined,
+      }
     } else if (mockAllowed()) {
       audio = testSpeech(data.text)
+      testTone = true
     } else {
       throw new HttpError(503, 'Voiceover needs a voice provider: add ELEVENLABS_API_KEY to the server.')
     }
     const id = `ast_${uid()}`
-    const name = `${data.name.replace(/[^\w .-]+/g, '').slice(0, 80) || 'voiceover'}.${audio.ext}`
+    // Say so in the file name, so a test tone is never mistaken for a broken voice.
+    const name = `${data.name.replace(/[^\w .-]+/g, '').slice(0, 80) || 'voiceover'}${testTone ? ' (test tone)' : ''}.${audio.ext}`
     const r2Key = `media/${actor.workspaceId}/${id}/${name}`
     await env.MEDIA.put(r2Key, audio.bytes, { httpMetadata: { contentType: audio.mime } })
     const durationUs = Math.round(audio.duration * 1e6)
@@ -358,6 +389,8 @@ export const synthesizeSpeech = createServerFn({ method: 'POST' })
       height: 0,
       hasAudio: true,
       hasVideo: false,
+      ...(audio.words?.length ? { words: audio.words } : {}),
+      ...(testTone ? { testTone } : {}),
     }
   })
 
