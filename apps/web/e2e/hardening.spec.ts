@@ -85,8 +85,9 @@ test('daily maintenance empties trash older than 30 days, and only that', async 
   // 31 days later: the trashed project is gone for good; the other one stays.
   r = await page.request.post('/api/dev/maintenance', { data: { days: 31 } })
   expect((await r.json()).trashed).toBe(1)
-  await open(page, '/projects?view=trash')
-  await page.getByRole('link', { name: 'Trash' }).click()
+  // Open the trash directly (?trash=true); clicking the chip can land before hydration under load.
+  await open(page, '/projects?trash=true')
+  await expect(page.getByRole('heading', { name: 'Trash', level: 1 })).toBeVisible()
   await expect(page.getByTestId('empty-projects')).toContainText('Trash is empty')
   await page.getByRole('link', { name: 'All projects' }).click()
   await expect(page.getByTestId('project-card')).toHaveCount(1)

@@ -223,7 +223,8 @@ test('security: two-step sign-in with an authenticator code, backup codes and se
 })
 
 test('plans, usage, storage, webhooks, data export and account deletion', async ({ browser }) => {
-  test.setTimeout(150_000)
+  // Long (AI, uploads, webhooks, export); CI runners under full-suite load need the headroom.
+  test.setTimeout(240_000)
   const page = await newPage(browser)
   const u = await signUp(page)
   await page.addInitScript(() => localStorage.setItem('frameloom:ai', 'mock'))

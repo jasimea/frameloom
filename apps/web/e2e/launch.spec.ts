@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { open, signUp } from './helpers'
 
 type Win = { __frameloom: unknown }
@@ -28,6 +28,15 @@ test('visitors see the welcome page, pricing and help', async ({ page }) => {
   await expect(page).toHaveURL(/\/sign-up/)
 })
 
+/** Pick a home mode; retry until it shows as selected (a click can land before hydration under load). */
+async function pickMode(page: Page, name: string) {
+  const b = page.getByRole('button', { name })
+  await expect(async () => {
+    await b.click()
+    await expect(b).toHaveAttribute('aria-pressed', 'true', { timeout: 1000 })
+  }).toPass({ timeout: 20_000 })
+}
+
 test('home hands the idea to Script to video, and the other modes go to their tools', async ({ page }) => {
   await signUp(page)
   await page.getByTestId('generate-draft').click()
@@ -43,11 +52,11 @@ test('home hands the idea to Script to video, and the other modes go to their to
   await expect(page.getByLabel('Aspect ratio')).toContainText('16:9')
 
   await open(page, '/')
-  await page.getByRole('button', { name: 'Long video to shorts' }).click()
+  await pickMode(page, 'Long video to shorts')
   await page.getByTestId('generate-draft').click()
   await expect(page).toHaveURL(/\/ai\/shorts/)
   await open(page, '/')
-  await page.getByRole('button', { name: 'Edit my footage' }).click()
+  await pickMode(page, 'Edit my footage')
   await page.getByTestId('generate-draft').click()
   await expect(page).toHaveURL(/\/projects\?new=true/)
 })
