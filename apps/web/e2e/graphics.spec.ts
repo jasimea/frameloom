@@ -78,7 +78,8 @@ test('graphics: add from the gallery, edit in the inspector, swap and upload log
   await page.getByTestId('logo-upload').setInputFiles(fx('still.png'))
   await expect
     .poll(
-      async () => (motions(await doc(page)).find((m) => m.template === 'app-grid')?.params.apps as string[]).at(-1),
+      async () =>
+        ((motions(await doc(page)).find((m) => m.template === 'app-grid')?.params.apps ?? []) as string[]).at(-1),
       {
         timeout: 30_000,
       },

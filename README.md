@@ -19,6 +19,7 @@ AI-first video editor for the browser. Edit video by talking to it.
 | 6 | AI tools | ✅ Done |
 | 7 | Accounts, billing, team, settings | ✅ Done |
 | 8 | Hardening and launch | ✅ Done (launch steps: docs/LAUNCH-CHECKLIST.md) |
+| + | Cloud render; motion graphics (template catalog the AI fills in) | ✅ Done |
 
 ## Develop
 
@@ -66,5 +67,22 @@ packages/engine     timeline commands, undo/redo, renderer; browser/ = decode, p
   src/render.ts     one render plan for preview, export and thumbnails (transitions, effects, masks, blend)
   src/looks.ts      filters, effects, transitions, animations, stickers, keyframe maths
   src/creative.ts   phase 4 commands (stickers, looks, keyframes, reframe, ducking, beat sync)
+  src/motion/       motion-graphic templates (the AI's reusable "skills"): registry, drawing kit, brand logos
 apps/web/src/features/vision   on-device MediaPipe: background removal, face tracking for smart reframe
 ```
+
+## Motion graphics
+
+Animated templates (app grid, apps into one, chat, calendar booking, sheet update, checklist, phone
+notifications, end card) live in `packages/engine/src/motion/`. Each is a deterministic Canvas2D
+animation drawn from `{ template, params }`, so preview, export and cloud render match. The AI never
+draws pixels: script-to-video and the assistant pick a template and fill its params from the catalog
+text (`describeMotionCatalog()`), and people edit the same params in the Graphics panel.
+
+To add a template: write `templates/<id>.ts` (zod params with defaults, inspector fields, `size`,
+`draw` using `kit.ts`), list it in `MOTION_TEMPLATES` (`motion/index.ts`), and the gallery, inspector,
+assistant and script tool pick it up. `motion.test.ts` checks every template draws, is deterministic
+and fits the frame in each aspect.
+
+Brand logos come from [Simple Icons](https://simpleicons.org) (CC0). They remain trademarks of their
+owners; using them in a video is the user's responsibility (see the launch checklist).

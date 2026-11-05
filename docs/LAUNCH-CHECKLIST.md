@@ -10,6 +10,8 @@
 - ✅ Cloud render: server-side export in Cloudflare Containers (headless Chrome running the editor's export engine) for long or 4K exports and weak devices, Pro and Team (`e2e/cloud-render.spec.ts`, RUNBOOK §7)
 - 🟡 Cloud render in production: Workers Paid plan (Containers), Docker on the machine that runs `pnpm deploy`, and one real 10-minute 1080p render to check speed on `standard-4`
 - 🟡 Terms of service and privacy policy pages: need your legal text. Link them from `/welcome` and sign-up.
+- ✅ Motion graphics: 8 templates the AI fills in (script to video, assistant) and a Graphics panel (`e2e/graphics.spec.ts`)
+- 🟡 Brand logos in motion graphics (Simple Icons) are third-party trademarks: add a line to the terms that users are responsible for logos they use, and honour takedown requests by removing a slug from `packages/engine/src/motion/icons.ts`
 
 ## Quality
 
