@@ -1,5 +1,6 @@
 import {
   addEffect,
+  addMotion,
   addSticker,
   addText,
   clipEnd,
@@ -9,7 +10,10 @@ import {
   EMOJI_STICKERS,
   findClip,
   fitOverlay,
+  MOTION_TEMPLATE_IDS,
+  motionTemplate,
   moveClip,
+  parseMotionParams,
   projectDuration,
   pruneTracks,
   removeEffect,
@@ -37,6 +41,7 @@ import {
   addCaptionsDef,
   addEffectDef,
   addFadeDef,
+  addMotionGraphicDef,
   addStickerDef,
   addTextDef,
   addTransitionDef,
@@ -47,6 +52,7 @@ import {
   deleteClipsDef,
   deleteRangeDef,
   duckMusicDef,
+  editMotionGraphicDef,
   getTimelineDef,
   keyframeDef,
   removeBackgroundDef,
@@ -109,6 +115,10 @@ export function describeProject(doc: Project, opts: { time: number; selection: s
       }
       if (c.type === 'text') return `[${c.id}] text "${c.text.slice(0, 60)}" ${span}`
       if (c.type === 'sticker') return `[${c.id}] sticker ${c.sticker} ${span}`
+      if (c.type === 'motion') {
+        const pr = JSON.stringify(c.params)
+        return `[${c.id}] motion graphic ${c.template} ${span} params ${pr.length > 300 ? `${pr.slice(0, 300)}…` : pr}`
+      }
       return `[${c.id}] ${span}`
     })
     lines.push(`- ${t.name} (${t.kind}${t.muted ? ', muted' : ''}): ${clips.length ? clips.join('; ') : 'empty'}`)
@@ -451,6 +461,36 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
           return sid
         })
         return ok(`Added a ${shape?.label ?? raw} sticker at ${start_sec}s`, stickerId)
+      }),
+    ),
+    addMotionGraphicDef.client(
+      after(({ template, params, start_sec, duration_sec, position }) => {
+        const t = motionTemplate(template)
+        if (!t) return fail(`Unknown graphic "${template}". Use one of: ${MOTION_TEMPLATE_IDS.join(', ')}`)
+        const H = ed.doc.canvas.height
+        const id = apply(`Add ${t.label}`, (d) =>
+          addMotion(d, template, US(start_sec), {
+            duration: duration_sec ? US(duration_sec) : undefined,
+            params,
+            y: position === 'top' ? -Math.round(H * 0.25) : position === 'bottom' ? Math.round(H * 0.2) : 0,
+          }),
+        )
+        return id ? ok(`Added a ${t.label.toLowerCase()} graphic at ${start_sec}s`, id) : fail('Could not add it')
+      }),
+    ),
+    editMotionGraphicDef.client(
+      after(({ clip_id, params }) => {
+        const c = findClip(ed.doc, clip_id)?.clip
+        if (c?.type !== 'motion') return fail(`No motion graphic ${clip_id}`)
+        const label = motionTemplate(c.template)?.label ?? 'graphic'
+        // Validate through the template so the AI can't store junk.
+        const merged = parseMotionParams(c.template, { ...c.params, ...params })
+        apply(`Edit ${label}`, (d) => {
+          updateClip(d, clip_id, { params: merged })
+          const now = findClip(d, clip_id)!.clip
+          if (!now.keyframes.x?.length && !now.keyframes.y?.length) fitOverlay(d, now)
+        })
+        return ok(`Updated the ${label.toLowerCase()}`, clip_id)
       }),
     ),
     animateClipDef.client(

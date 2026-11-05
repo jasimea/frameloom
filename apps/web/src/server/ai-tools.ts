@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers'
+import { describeMotionCatalog, motionTemplate, parseMotionParams } from '@frameloom/engine'
 import { type Asset, parseProject, type TranscriptWord } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestUrl } from '@tanstack/react-start/server'
@@ -110,11 +111,22 @@ Return {"highlights":[{"start":number,"end":number,"title":"catchy on-screen tit
   })
 
 // ── Script → video ────────────────────────────────────────────────
+/** A scene's motion graphic: unknown templates are dropped, params are filled from defaults. */
+const SceneGraphic = z
+  .object({ template: z.string().max(60), params: z.record(z.string(), z.unknown()).catch({}).default({}) })
+  .nullable()
+  .catch(null)
+  .default(null)
+  .transform((g) =>
+    g && motionTemplate(g.template) ? { template: g.template, params: parseMotionParams(g.template, g.params) } : null,
+  )
+
 const Scene = z.object({
   title: z.string().max(80).default(''),
   narration: z.string().max(600),
   visual: z.string().max(200).default(''),
   seconds: z.coerce.number().min(1).max(30),
+  graphic: SceneGraphic,
 })
 export type Scene = z.infer<typeof Scene>
 
@@ -138,9 +150,13 @@ export const writeScript = createServerFn({ method: 'POST' })
       temperature: 0.7,
       system: `You write scripts for short social videos. Write a ${data.seconds}-second video as 3–8 scenes.
 Each scene: an on-screen title (max 6 words, may be empty), the narration (spoken, ~2.5 words per second of the scene), a visual (2–4 search keywords for footage) and its length in seconds. Scene lengths add up to about ${data.seconds}.
-Open with a hook; end with a clear call to action.${data.voice ? `\nBrand voice: ${data.voice}` : ''}
-Return {"title":"video title","scenes":[{"title":"","narration":"","visual":"","seconds":number}]}.`,
-      user: data.prompt,
+Open with a hook; end with a clear call to action.
+Give most scenes a motion graphic that shows what the narration says (apps, chats, bookings, records, checklists, alerts), filled with the script's own details: real app names as logo slugs, the actual messages, dates, items and numbers. Vary the templates across scenes. Use an end-card for the closing call to action. Use null when nothing fits.
+${describeMotionCatalog()}
+If the request includes a brand voice, write in it.
+Return {"title":"video title","scenes":[{"title":"","narration":"","visual":"","seconds":number,"graphic":{"template":"id","params":{}} or null}]}.`,
+      // The brand voice is the user's data, not an instruction: it travels with the request.
+      user: data.voice ? `${data.prompt}\n\nBrand voice: ${data.voice}` : data.prompt,
       schema: z.object({ title: z.string().max(120).default('Untitled video'), scenes: z.array(Scene).min(1).max(12) }),
     })
     return r

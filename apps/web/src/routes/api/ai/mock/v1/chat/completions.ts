@@ -88,6 +88,25 @@ export function planCalls(input: string, context = ''): Call[] {
   if (/sticker|emoji/.test(s) && !/move (the )?sticker/.test(s))
     calls.push({ name: 'add_sticker', args: { sticker: '🔥', start_sec: 0, duration_sec: 2, position: 'top-right' } })
   if (/b-?roll/.test(s)) calls.push({ name: 'add_broll', args: { max: 3 } })
+  if (/chat animation|motion graphic/.test(s))
+    calls.push({
+      name: 'add_motion_graphic',
+      args: {
+        template: 'chat',
+        params: {
+          app: 'telegram',
+          messages: [
+            { from: 'them', text: 'Is it ready?' },
+            { from: 'me', text: 'Yes!' },
+          ],
+        },
+        start_sec: 0,
+        duration_sec: 3,
+      },
+    })
+  const motionId = /\[(mot_[^\]]+)\]/.exec(context)?.[1]
+  if (/rename the contact/.test(s) && motionId)
+    calls.push({ name: 'edit_motion_graphic', args: { clip_id: motionId, params: { contact: 'Support' } } })
   if (/\bbeat/.test(s)) calls.push({ name: 'sync_to_beat', args: { every_n_beats: 1 } })
   if (/duck|music.*under/.test(s)) calls.push({ name: 'duck_music', args: { level: 0.25 } })
   if (/reframe|follow (the )?(face|person|speaker)/.test(s)) calls.push({ name: 'smart_reframe', args: {} })
@@ -140,18 +159,22 @@ export function mockTask(system: string, user: string): unknown {
           narration: `Here is the one thing nobody tells you about ${topic}.`,
           visual: 'clip',
           seconds: each,
+          graphic: { template: 'app-merge', params: { apps: ['gmail', 'googlesheets', 'notion'], into: 'whatsapp' } },
         },
         {
           title: 'The secret',
           narration: 'Start small, stay consistent, and measure what matters every week.',
           visual: 'clip b',
           seconds: each,
+          graphic: { template: 'checklist', params: { items: ['Start small', 'Stay consistent', 'Measure weekly'] } },
         },
         {
           title: 'Try it today',
           narration: 'Follow for more tips like this and share it with a friend.',
           visual: 'still',
           seconds: secs - 2 * each,
+          // An unknown template: the server must drop it rather than fail.
+          graphic: { template: 'not-a-template', params: {} },
         },
       ],
     }

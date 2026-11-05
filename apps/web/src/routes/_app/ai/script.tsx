@@ -1,8 +1,9 @@
+import { iconName, MOTION_TEMPLATES, motionDefaults, motionTemplate } from '@frameloom/engine'
 import type { AspectKey, Asset } from '@frameloom/schema'
 import { ASPECTS } from '@frameloom/schema'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ImagePlus, Loader2, Mic, MicOff, Music, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-react'
+import { ImagePlus, Loader2, Mic, MicOff, Music, Plus, Shapes, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -255,6 +256,34 @@ function ScriptToVideo() {
                     aria-label={`Scene ${i + 1} narration`}
                   />
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <Select
+                      value={sc.graphic?.template ?? 'none'}
+                      onValueChange={(v) =>
+                        update(i, { graphic: v === 'none' ? null : { template: v, params: motionDefaults(v) } })
+                      }
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        className="h-7 w-auto gap-1.5 text-xs"
+                        aria-label={`Scene ${i + 1} graphic`}
+                      >
+                        <Shapes className="size-3.5" />
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">No graphic</SelectItem>
+                        {MOTION_TEMPLATES.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {sc.graphic && (
+                      <span className="max-w-[28ch] truncate" data-testid="scene-graphic-summary">
+                        {graphicSummary(sc.graphic.template, sc.graphic.params)}
+                      </span>
+                    )}
                     <span>Footage idea: {sc.visual || '—'}</span>
                     {sc.media && (
                       <button type="button" className="underline" onClick={() => update(i, { media: null })}>
@@ -294,7 +323,10 @@ function ScriptToVideo() {
             className="self-start"
             onClick={() =>
               store.setState((st) => ({
-                scenes: [...st.scenes, { title: '', narration: '', visual: '', seconds: 4, media: null }],
+                scenes: [
+                  ...st.scenes,
+                  { title: '', narration: '', visual: '', seconds: 4, media: null, graphic: null },
+                ],
               }))
             }
           >
@@ -363,4 +395,24 @@ function ScriptToVideo() {
       />
     </Page>
   )
+}
+
+/** One line about what a scene's graphic shows (first text, logos or items). */
+function graphicSummary(template: string, params: Record<string, unknown>) {
+  const t = motionTemplate(template)
+  if (!t) return ''
+  for (const f of t.fields) {
+    const v = params[f.key]
+    if (f.kind === 'icons' && Array.isArray(v)) return v.map((x) => iconName(String(x)) || 'Logo').join(', ')
+    if ((f.kind === 'list' || f.kind === 'records') && Array.isArray(v) && v.length) {
+      const first = v[0]
+      const text =
+        typeof first === 'string'
+          ? first
+          : Object.values(first as object).find((x) => typeof x === 'string' && x.length > 3)
+      return `${text ?? ''}${v.length > 1 ? ` +${v.length - 1}` : ''}`
+    }
+    if (f.kind === 'text' && typeof v === 'string' && v) return v
+  }
+  return ''
 }

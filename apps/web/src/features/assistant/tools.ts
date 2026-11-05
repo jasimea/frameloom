@@ -1,3 +1,4 @@
+import { describeMotionCatalog, MOTION_TEMPLATE_IDS } from '@frameloom/engine'
 import {
   ANIM_IN,
   ANIM_LOOP,
@@ -218,6 +219,31 @@ export const addStickerDef = toolDefinition({
   outputSchema: result,
 })
 
+export const addMotionGraphicDef = toolDefinition({
+  name: 'add_motion_graphic',
+  description: `Add an animated motion graphic (app logos, chat, calendar booking, sheet update, checklist, phone notifications, end card). Fill params with the video's real details. It is placed inside the frame and clear of captions.
+${describeMotionCatalog()}`,
+  inputSchema: z.object({
+    template: z.enum(MOTION_TEMPLATE_IDS as [string, ...string[]]),
+    params: z.record(z.string(), z.unknown()).default({}).meta({ description: 'Shaped like the template example' }),
+    start_sec: sec('When it appears'),
+    duration_sec: z.number().positive().max(30).optional().meta({ description: 'Defaults to the template length' }),
+    position: z.enum(['center', 'top', 'bottom']).default('center'),
+  }),
+  outputSchema: result,
+})
+
+export const editMotionGraphicDef = toolDefinition({
+  name: 'edit_motion_graphic',
+  description:
+    'Change the content of an existing motion graphic (text, messages, logos, items, colour). Only the given params change. Use update_clip for timing or position.',
+  inputSchema: z.object({
+    clip_id: z.string(),
+    params: z.record(z.string(), z.unknown()),
+  }),
+  outputSchema: result,
+})
+
 export const animateClipDef = toolDefinition({
   name: 'animate_clip',
   description:
@@ -340,6 +366,8 @@ export const editorToolDefs = [
   addEffectDef,
   addTransitionDef,
   addStickerDef,
+  addMotionGraphicDef,
+  editMotionGraphicDef,
   animateClipDef,
   keyframeDef,
   beatSyncDef,
@@ -376,5 +404,6 @@ Rules:
 - After editing, reply in 1–3 short sentences saying what you changed and why (for example which part you kept as the hook). Do not list tool names.
 - Looks: filters set the colour grade, effects add texture/motion, transitions go at cuts, stickers and text animations add energy. Keep it tasteful unless asked otherwise.
 - For vertical versions of landscape footage: set_aspect_ratio then smart_reframe.
+- Motion graphics (add_motion_graphic) explain visually: logos of the apps mentioned, a chat when there is a conversation, a calendar for bookings, a sheet for records, a checklist for benefits, an end card for the call to action. Fill them with the script's own details.
 - To fix something you already added (wrong time, place or text), use update_clip or delete_clips on its id. Never add a second copy to correct the first.
 - If something can't be done with the tools, say so plainly and suggest the closest alternative.`

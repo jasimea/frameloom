@@ -100,6 +100,8 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
     await page.getByTestId('write-script').click()
     await expect(page.getByTestId('scene')).toHaveCount(3, { timeout: 30_000 })
     await expect(page.getByLabel('Scene 1 title')).toHaveValue('Wait for it')
+    await expect(page.getByRole('combobox', { name: 'Scene 1 graphic' })).toContainText('Apps into one')
+    await expect(page.getByRole('combobox', { name: 'Scene 3 graphic' })).toContainText('No graphic')
     // Footage was matched from the library (names contain "clip" / "still").
     await expect(page.getByRole('button', { name: 'Choose media for scene 1' }).locator('img')).toBeVisible()
     await page.getByLabel('Scene 2 narration').fill('Brewed cold for twenty hours, so it is smooth and never bitter.')
@@ -131,6 +133,16 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
       .flatMap((c) => c.words!.map((w) => w.text))
       .join(' ')
     expect(captionText).toContain('twenty hours')
+
+    // Motion graphics from the script: one per scene where the model gave a known template (the
+    // mock's third scene names an unknown one, which is dropped), fitted between title and captions.
+    const graphics = clipsOf(d, 'overlay').filter((c) => c.type === 'motion') as unknown as {
+      template: string
+      start: number
+      transform: { y: number; scale: number }
+    }[]
+    expect(graphics.map((g) => g.template)).toEqual(['app-merge', 'checklist'])
+    expect(graphics[0]!.start).toBe(0)
 
     // Switching 9:16 → 16:9 reflows the titles: all stay fully inside the frame.
     await page.getByRole('combobox', { name: 'Aspect ratio' }).click()

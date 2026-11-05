@@ -1,13 +1,18 @@
 import {
   addAsset,
+  addMotion,
   addText,
   applyBrand,
   type BrandApply,
   buildCaptions,
+  contentArea,
   duckMusic,
   findClip,
   fitAllOverlays,
+  fitMotionInto,
   insertAsset,
+  isFullFrame,
+  motionTemplate,
   projectDuration,
   setAnimation,
   setKeyframe,
@@ -76,6 +81,8 @@ export function buildScriptDoc(
     if (scenes.some((x) => !x.media)) doc.canvas.background = '#111827'
     let t = 0
     let prevMedia: string | null = null
+    /** Motion graphics to fit once captions exist, and whether their scene has a title above. */
+    const graphics: { id: string; title: boolean }[] = []
     for (const s of scenes) {
       const voice = s.voice ?? null
       const dur = Math.round(Math.max(s.seconds * US, voice ? voice.duration + 300_000 : 0))
@@ -106,8 +113,15 @@ export function buildScriptDoc(
         }
         prevMedia = clipId
       } else prevMedia = null
+      // Motion graphic for the whole scene (full-screen ones replace the title: they carry their own).
+      const g = s.graphic && motionTemplate(s.graphic.template) ? s.graphic : null
+      const full = !!g && isFullFrame(g)
+      if (g) {
+        const id = addMotion(doc, g.template, t, { duration: dur, params: g.params, fit: false })
+        if (id) graphics.push({ id, title: !!s.title.trim() && !full })
+      }
       // Scene title
-      if (s.title.trim()) {
+      if (s.title.trim() && !full) {
         const id = addText(doc, {
           text: s.title,
           at: t,
@@ -163,8 +177,12 @@ export function buildScriptDoc(
     }
     for (const a of o.brandAssets ?? []) if (!doc.assets[a.id]) addAsset(doc, a)
     if (o.brand) applyBrand(doc, o.brand)
-    // Keep titles inside the frame and off the captions.
+    // Keep titles inside the frame and off the captions; graphics go between the title and captions.
     fitAllOverlays(doc)
+    for (const g of graphics) {
+      const c = findClip(doc, g.id)?.clip
+      if (c?.type === 'motion') fitMotionInto(doc, c, contentArea(doc, { title: g.title }))
+    }
   })
 }
 

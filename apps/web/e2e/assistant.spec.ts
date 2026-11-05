@@ -87,6 +87,26 @@ test.describe('assistant (mock model)', () => {
     await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
     await expect(page.getByTestId('user-message')).toHaveText('Cut the silences')
   })
+
+  test('motion graphics: the assistant adds one with real details, then edits it', async ({ page }) => {
+    test.setTimeout(120_000)
+    await editorWithClips(page)
+    await ask(page, 'Add a chat animation of the customer asking if it is ready')
+    const card = page.getByTestId('ai-changes')
+    await expect(card).toContainText('Added a chat conversation graphic at 0s', { timeout: 60_000 })
+    type M = { type: string; id: string; template?: string; params?: Record<string, unknown> }
+    const motions = async () =>
+      (await doc(page)).tracks.flatMap((t) => t.clips as unknown as M[]).filter((c) => c.type === 'motion')
+    expect(await motions()).toEqual([
+      expect.objectContaining({ template: 'chat', params: expect.objectContaining({ app: 'telegram' }) }),
+    ])
+    // The assistant sees it in the timeline and can change its content.
+    await ask(page, 'Rename the contact to Support')
+    await expect(page.getByTestId('ai-changes').last()).toContainText('Updated the chat conversation', {
+      timeout: 60_000,
+    })
+    expect((await motions())[0]!.params!.contact).toBe('Support')
+  })
 })
 
 const providerConfigured = (() => {
