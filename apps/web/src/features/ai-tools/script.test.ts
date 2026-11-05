@@ -94,4 +94,22 @@ describe('buildScriptDoc', () => {
     expect(caps.length).toBeGreaterThan(0)
     expect(caps.every((c) => c.start + c.duration / 2 < card.start)).toBe(true)
   })
+
+  it('list graphics are timed to when the voice says each item', () => {
+    const graphic = { template: 'checklist', params: { items: ['Towel', 'Snacks'] } }
+    const d = buildScriptDoc(
+      'T',
+      [
+        scene(1, {
+          narration: 'Bring a towel and some snacks',
+          voice: voice('ast_v1', 2, 'Bring a towel and some snacks'),
+          graphic,
+        }),
+      ],
+      { aspect: '9:16' },
+    )
+    const [list] = motions(d, 'checklist') as { params: Record<string, unknown> }[]
+    // Words are 0.3 s apart in the test voice: "towel" is word 2, "snacks" word 5.
+    expect(list!.params.cues).toEqual([0.6, 1.5])
+  })
 })

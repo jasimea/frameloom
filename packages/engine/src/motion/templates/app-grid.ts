@@ -1,5 +1,19 @@
 import { z } from 'zod'
-import { appTile, fitSize, font, hex, iconName, iconRef, list, outro, popIn, short, text } from '../kit'
+import {
+  appTile,
+  cues,
+  fitSize,
+  font,
+  hex,
+  iconName,
+  iconRef,
+  list,
+  outro,
+  popIn,
+  revealTimes,
+  short,
+  text,
+} from '../kit'
 import type { MotionTemplate } from '../types'
 
 const Params = z.object({
@@ -11,6 +25,7 @@ const Params = z.object({
   title: text('', 60),
   labels: z.enum(['names', 'logos']).catch('names').default('names'),
   accent: hex,
+  cues,
 })
 type Params = z.infer<typeof Params>
 
@@ -59,6 +74,7 @@ export const appGrid: MotionTemplate<Params> = {
     { key: 'accent', label: 'Accent', kind: 'color' },
   ],
   heading: 'title',
+  reveal: { key: 'apps', say: (x) => iconName(String(x)) },
   requires: ['apps'],
   defaultDuration: 3,
   layout: 'box',
@@ -86,7 +102,12 @@ export const appGrid: MotionTemplate<Params> = {
       ctx.restore()
       y += d.title
     }
-    const per = Math.min(0.14, (env.dur * 0.45) / Math.max(1, pr.apps.length))
+    const times = revealTimes(
+      pr.apps.length,
+      pr.cues,
+      0.15,
+      Math.min(0.14, (env.dur * 0.45) / Math.max(1, pr.apps.length)),
+    )
     pr.apps.forEach((ref, i) => {
       const col = i % d.cols
       const row = Math.floor(i / d.cols)
@@ -94,7 +115,7 @@ export const appGrid: MotionTemplate<Params> = {
       const rowW = inRow * d.tile + (inRow - 1) * d.gap
       const cx = -rowW / 2 + d.tile / 2 + col * (d.tile + d.gap)
       const cy = y + d.tile / 2 + row * (d.tile + d.label + d.gap * 0.6)
-      const k = popIn(env.t, 0.15 + i * per)
+      const k = popIn(env.t, times[i]!)
       if (k <= 0) return
       // A gentle bob once in place.
       const bob = Math.sin(env.t * 2.2 + i) * env.s * 0.004

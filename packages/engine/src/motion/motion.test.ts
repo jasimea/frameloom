@@ -286,3 +286,50 @@ describe('colour helpers', () => {
     expect(onColor('rgba(255,255,255,0.9)')).toBe('#0b0f19')
   })
 })
+
+describe('calendar time ranges', () => {
+  it('reads ranges in common forms and books every slot they cover', async () => {
+    const { bookedRows, parseClockRange } = await import('./kit')
+    expect(parseClockRange('9am to 12')).toMatchObject({ a: 540, b: 720 })
+    expect(parseClockRange('9:00–12:00')).toMatchObject({ a: 540, b: 720 })
+    expect(parseClockRange('14:00 - 16:30')).toMatchObject({ a: 840, b: 990 })
+    expect(parseClockRange('10am')).toBeNull()
+    const slots = ['9:00', '10:00', '11:00', '12:00']
+    expect(bookedRows(slots, '9am to 12')).toMatchObject({ from: 0, to: 2, label: '9:00 – 12:00' })
+    expect(bookedRows(slots, '11:00')).toMatchObject({ from: 2, to: 2 })
+    // A range starting off the list is inserted in order.
+    expect(bookedRows(['8:00', '9:00', '10:00'], '8:30 - 10:00')).toMatchObject({
+      slots: ['8:00', '8:30', '9:00', '10:00'],
+      from: 1,
+      to: 2,
+    })
+  })
+})
+
+describe('reveals timed to the narration', () => {
+  const said = (text: string) =>
+    text.split(' ').map((w, i) => [w, i * 400_000, i * 400_000 + 300_000] as [string, number, number])
+
+  it('finds when each item is spoken, in order, by its most distinctive word', async () => {
+    const { narrationCues } = await import('.')
+    const words = said('Pack a towel, some sunscreen, a few snacks and plenty of water before you go')
+    const cues = narrationCues('checklist', { items: ['Beach towel', 'Sunscreen', 'Snack', 'Water bottle'] }, words)
+    // towel (word 2), sunscreen (4), snacks (7, singular/plural match), water (11, "bottle" unsaid).
+    expect(cues).toEqual([0.8, 1.6, 2.8, 4.4])
+  })
+
+  it('marks unheard items and returns nothing when no item is heard', async () => {
+    const { narrationCues } = await import('.')
+    const words = said('We open early and close late every day')
+    expect(narrationCues('checklist', { items: ['Open early', 'Free parking'] }, words)).toEqual([0.4, -1])
+    expect(narrationCues('checklist', { items: ['Free parking'] }, words)).toBeUndefined()
+    expect(narrationCues('end-card', {}, words)).toBeUndefined()
+  })
+
+  it('templates use cues and space the rest evenly, never going back in time', async () => {
+    const { revealTimes } = await import('./kit')
+    expect(revealTimes(3, undefined, 0.5, 1)).toEqual([0.5, 1.5, 2.5])
+    expect(revealTimes(3, [2, -1, 3], 0.5, 1)).toEqual([2, 2.5, 3])
+    expect(revealTimes(3, [2, 1, -1], 0.5, 1)).toEqual([2, 2, 3])
+  })
+})

@@ -3,7 +3,7 @@ import { brandIcon } from '../icons'
 import {
   alpha,
   appTile,
-  bookedSlot,
+  bookedRows,
   card,
   check,
   fitSize,
@@ -32,7 +32,7 @@ const Params = z.object({
     .max(5)
     .catch(['10:00', '11:00', '12:00'])
     .default(['10:00', '11:00', '12:00']),
-  /** The booked time itself, e.g. "10:00" or "10am". */
+  /** The booked time ("10:00", "10am") or range ("9:00–12:00", "9am to 12"). */
   booked: z
     .union([z.string().max(12), z.number()])
     .catch('10:00')
@@ -53,7 +53,7 @@ export const calendar: MotionTemplate<Params> = {
   label: 'Calendar booking',
   category: 'data',
   summary:
-    'A calendar card where a time slot gets booked with a check badge. Use for appointments, viewings, meetings.',
+    'A calendar card where a time slot (or a range, e.g. booked "9:00–12:00") gets booked with a badge. Use for appointments, events, meetings.',
   params: Params,
   fields: [
     { key: 'app', label: 'App', kind: 'icon' },
@@ -61,7 +61,7 @@ export const calendar: MotionTemplate<Params> = {
     { key: 'day', label: 'Day', kind: 'text', max: 4 },
     { key: 'weekday', label: 'Weekday', kind: 'text', max: 16 },
     { key: 'slots', label: 'Time slots', kind: 'list', max: 5, item: 'Time' },
-    { key: 'booked', label: 'Booked time', kind: 'text', max: 12 },
+    { key: 'booked', label: 'Booked time or range', kind: 'text', max: 24 },
     { key: 'event', label: 'Event', kind: 'text', max: 48 },
     { key: 'badge', label: 'Badge', kind: 'text', max: 20 },
     { key: 'accent', label: 'Accent', kind: 'color' },
@@ -105,35 +105,49 @@ export const calendar: MotionTemplate<Params> = {
     ctx.fillText(pr.weekday, x0 + dw / 2, y0 + h * 0.8)
     if (pr.app) appTile(env, pr.app, x0 + dw - h * 0.08, y0 + h - h * 0.08, h * 0.12)
 
-    // Slots: they appear, then the chosen one fills with the accent.
-    const { slots, index: pick } = bookedSlot(pr.slots, pr.pick && pr.booked === '10:00' ? pr.pick : pr.booked)
+    // Slots appear, then the booked one (or a range of them, as one block) fills with the accent.
+    const booked = bookedRows(pr.slots, pr.pick && pr.booked === '10:00' ? pr.pick : pr.booked)
+    const slots = booked.slots
     const n = slots.length
     const sx = x0 + dw + w * 0.05
     const sw = w - dw - w * 0.1
+    const gy = h * 0.035
     const sh = Math.min(h * 0.17, (h * 0.78) / n - h * 0.03)
-    const top = y0 + (h - (n * sh + (n - 1) * h * 0.035)) / 2
+    const top = y0 + (h - (n * sh + (n - 1) * gy)) / 2
     const fillAt = Math.min(1.0, env.dur * 0.3)
     slots.forEach((label, i) => {
+      const inBlock = i >= booked.from && i <= booked.to
+      if (inBlock && i !== booked.from) return
       const k = popIn(env.t, 0.25 + i * 0.1, 0.35)
       if (k <= 0) return
-      const y = top + i * (sh + h * 0.035)
-      const chosen = i === pick
-      const f = chosen ? step(env.t, fillAt, 0.4) : 0
+      const y = top + i * (sh + gy)
+      const rows = inBlock ? booked.to - booked.from + 1 : 1
+      const bh = rows * sh + (rows - 1) * gy
+      const text = inBlock && rows > 1 ? booked.label : label
+      const f = inBlock ? step(env.t, fillAt, 0.4) : 0
       ctx.save()
       ctx.globalAlpha *= Math.min(1, k)
-      ctx.fillStyle = chosen ? alpha(accent, 0.12 + 0.88 * f) : '#f3f4f6'
-      rrect(ctx, sx, y, sw, sh, sh * 0.25)
+      ctx.fillStyle = inBlock ? alpha(accent, 0.12 + 0.88 * f) : '#f3f4f6'
+      rrect(ctx, sx, y, sw, bh, sh * 0.25)
       ctx.fill()
       ctx.fillStyle = f > 0.5 ? onColor(accent) : '#374151'
       ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
-      ctx.font = font(700, sh * 0.4, env.body)
-      ctx.fillText(label, sx + sh * 0.35, y + sh / 2)
-      if (chosen && f > 0) {
-        const ex = sx + sh * 0.35 + ctx.measureText(label).width + sh * 0.4
-        ctx.font = font(600, fitSize(ctx, pr.event, sw - (ex - sx) - sh * 0.9, sh * 0.34, 600, env.body), env.body)
+      ctx.font = font(700, fitSize(ctx, text, sw * 0.55, sh * 0.4, 700, env.body), env.body)
+      if (rows > 1 && f > 0) {
+        // A range: times on the first line, the event under it.
+        ctx.fillText(text, sx + sh * 0.35, y + sh * 0.5)
+        ctx.font = font(600, fitSize(ctx, pr.event, sw - sh * 0.7, sh * 0.36, 600, env.body), env.body)
         ctx.globalAlpha *= f
-        ctx.fillText(pr.event, ex, y + sh / 2)
+        ctx.fillText(pr.event, sx + sh * 0.35, y + sh * 0.5 + sh * 0.55)
+      } else {
+        ctx.fillText(text, sx + sh * 0.35, y + bh / 2)
+        if (inBlock && f > 0) {
+          const ex = sx + sh * 0.35 + ctx.measureText(text).width + sh * 0.4
+          ctx.font = font(600, fitSize(ctx, pr.event, sw - (ex - sx) - sh * 0.9, sh * 0.34, 600, env.body), env.body)
+          ctx.globalAlpha *= f
+          ctx.fillText(pr.event, ex, y + bh / 2)
+        }
       }
       ctx.restore()
     })

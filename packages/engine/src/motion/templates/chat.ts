@@ -3,6 +3,7 @@ import { brandIcon } from '../icons'
 import {
   appTile,
   card,
+  cues,
   font,
   hex,
   iconRef,
@@ -10,6 +11,7 @@ import {
   onColor,
   outro,
   popIn,
+  revealTimes,
   rrect,
   short,
   slideIn,
@@ -43,6 +45,7 @@ const Params = z.object({
     6,
   ),
   accent: hex,
+  cues,
 })
 type Params = z.infer<typeof Params>
 
@@ -89,6 +92,7 @@ export const chat: MotionTemplate<Params> = {
     },
     { key: 'accent', label: 'Accent', kind: 'color' },
   ],
+  reveal: { key: 'messages', say: (x) => String((x as { text?: unknown }).text ?? '') },
   defaultDuration: 5,
   layout: 'box',
   size: (p, pr) => dims(short(p), pr.messages),
@@ -139,6 +143,8 @@ export const chat: MotionTemplate<Params> = {
     const n = pr.messages.length
     const start = 0.5
     const per = Math.max(0.6, (env.dur - start - 0.6) / n)
+    // A message's cue is when it is spoken: the bubble lands then, the typing dots just before.
+    const spoken = pr.cues ? revealTimes(n, pr.cues, start, per) : null
     const fs = s * 0.032
     const padX = fs * 0.75
     const padY = fs * 0.55
@@ -156,8 +162,8 @@ export const chat: MotionTemplate<Params> = {
     let y = top
     const placed: { y: number; m: (typeof laid)[number]; k: number; dots: number }[] = []
     laid.forEach((m, i) => {
-      const at = start + i * per
       const dotsFor = m.from === 'them' ? Math.min(0.55, per * 0.45) : 0.15
+      const at = spoken ? Math.max(0, spoken[i]! - dotsFor) : start + i * per
       const k = popIn(env.t, at + dotsFor, 0.35)
       const dots = env.t >= at && env.t < at + dotsFor ? 1 : 0
       if (k <= 0 && !dots) return

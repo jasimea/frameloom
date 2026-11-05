@@ -50,6 +50,11 @@ export interface MotionTemplate<P = Record<string, unknown>> {
   fields: readonly MotionField[]
   /** Seconds. */
   defaultDuration: number
+  /**
+   * A list whose items appear one by one, and the words to listen for in each (so script-to-video
+   * can time them to the voiceover through the `cues` param).
+   */
+  reveal?: { key: string; say: (item: unknown) => string }
   /** The param holding the graphic's own heading, cleared when the scene already has a title. */
   heading?: string
   /** Params that must be non-empty for the graphic to make sense (e.g. the logos of an app grid). */

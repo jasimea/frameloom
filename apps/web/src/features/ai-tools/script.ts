@@ -13,6 +13,7 @@ import {
   insertAsset,
   isFullFrame,
   motionTemplate,
+  narrationCues,
   projectDuration,
   setAnimation,
   setKeyframe,
@@ -136,7 +137,11 @@ export function buildScriptDoc(
       if (g) {
         // One heading per scene: a titled scene's graphic drops its own heading.
         const heading = motionTemplate(g.template)?.heading
-        const params = titled && heading ? { ...g.params, [heading]: '' } : g.params
+        let params = titled && heading ? { ...g.params, [heading]: '' } : g.params
+        // List items appear when the voice says them (the graphic and the voice both start at t).
+        const said = voice ? (voice.words?.length ? voice.words : voiceWords(s.narration, voice.duration)) : null
+        const cues = said ? narrationCues(g.template, params, said) : undefined
+        if (cues) params = { ...params, cues }
         const id = addMotion(doc, g.template, t, { duration: dur, params, fit: false })
         if (id) graphics.push({ id, title: titled })
         if (full) fullRanges.push([t, t + dur])

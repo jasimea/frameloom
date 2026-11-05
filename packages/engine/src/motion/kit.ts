@@ -51,6 +51,31 @@ export function list<T extends z.ZodType>(item: T, def: z.infer<T>[], max: numbe
 /** Short edge of the canvas: the unit every template size derives from. */
 export const short = (p: { canvas: { width: number; height: number } }) => Math.min(p.canvas.width, p.canvas.height)
 
+// ── Narration cues ───────────────────────────────────────────────
+/** Seconds (from the clip start) when each item of a list is spoken; set by script-to-video. */
+/** -1 = not heard (keep even spacing for that item). */
+export const cues = z.array(z.number().min(-1).max(600)).max(12).optional().catch(undefined)
+
+/**
+ * When item i of n appears: its narration cue when there is one, otherwise even spacing from
+ * `start` every `per` seconds. Missing cues between known ones are interpolated; never decreasing.
+ */
+export function revealTimes(n: number, known: readonly number[] | undefined, start: number, per: number) {
+  const out: number[] = []
+  for (let i = 0; i < n; i++) {
+    const c = known?.[i]
+    if (typeof c === 'number' && c >= 0) out.push(c)
+    else {
+      const prev = out[i - 1]
+      const nextIdx = known ? known.findIndex((x, j) => j > i && x >= 0) : -1
+      if (prev !== undefined && nextIdx > i) out.push(prev + (known![nextIdx]! - prev) / (nextIdx - i + 1))
+      else out.push(prev !== undefined ? prev + per : start + i * per)
+    }
+    if (i > 0 && out[i]! < out[i - 1]!) out[i] = out[i - 1]!
+  }
+  return out
+}
+
 // ── Clock times ──────────────────────────────────────────────────
 /** Minutes after midnight for "10:00", "10am", "10.30 pm", "14h30", "9"; null if not a time. */
 export function parseClock(s: string): number | null {
@@ -89,6 +114,43 @@ export function bookedSlot(slots: string[], booked: string | number | undefined,
     if (drop < index) index--
   }
   return { slots: list, index }
+}
+
+/** "9:00–12:00", "9am to 12", "9am - 12pm" → the two ends (null if `s` is not a range of times). */
+export function parseClockRange(s: string): { from: string; to: string; a: number; b: number } | null {
+  const parts = s.split(/\s*(?:–|—|-|\bto\b|\buntil\b|\btill\b)\s*/i).filter(Boolean)
+  if (parts.length !== 2) return null
+  const [from, to] = parts as [string, string]
+  const a = parseClock(from)
+  let b = parseClock(to)
+  if (a === null || b === null) return null
+  // "9am to 12" means noon, "2 to 4pm" stays afternoon: an end before the start is 12h later.
+  if (b <= a && b + 12 * 60 > a && b + 12 * 60 < 24 * 60) b += 12 * 60
+  return b > a ? { from, to, a, b } : null
+}
+
+/**
+ * Which slots are booked: one slot for a time ("10am"), a block of slots for a range ("9am to 12").
+ * Times not listed are added in order. Returns the slots to show and the booked rows (inclusive).
+ */
+export function bookedRows(slots: string[], booked: string | number | undefined, max = 5) {
+  const range = typeof booked === 'string' ? parseClockRange(booked) : null
+  if (!range) {
+    const one = bookedSlot(slots, booked, max)
+    return { slots: one.slots, from: one.index, to: one.index, label: one.slots[one.index] ?? '' }
+  }
+  const start = bookedSlot(slots, range.from, max)
+  const list = start.slots
+  let to = start.index
+  for (let i = start.index + 1; i < list.length; i++) {
+    const m = parseClock(list[i]!)
+    if (m !== null && m < range.b) to = i
+    else break
+  }
+  // Written like the slots: "9:00 – 12:00" if they use h:mm, otherwise as the script said it.
+  const hm = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
+  const label = list.some((x) => /:\d\d/.test(x)) ? `${hm(range.a)} – ${hm(range.b)}` : `${range.from} – ${range.to}`
+  return { slots: list, from: start.index, to, label }
 }
 
 // ── Timing ───────────────────────────────────────────────────────

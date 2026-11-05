@@ -161,6 +161,66 @@ export function keepNamedLogos(template: string, params: MotionParams, text: str
   return pr as MotionParams
 }
 
+const STOP = new Set(
+  'a an the of and or to for with in on at by from as is are be it its this that these those your our my you we they he she i just very some any all one two half few more most'.split(
+    ' ',
+  ),
+)
+/** Comparable form of a word: lower case, letters/digits only, simple plural removed. */
+const stem = (w: string) =>
+  w
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]/g, '')
+    .replace(/(?<=..)(es|s)$/, '')
+
+/** The words of a phrase worth listening for (no stop words or bare numbers), most distinctive last. */
+function keyWords(phrase: string) {
+  return phrase
+    .split(/\s+/)
+    .map(stem)
+    .filter((w) => w.length > 1 && !STOP.has(w) && !/^\d+$/.test(w))
+}
+
+/**
+ * When the voice says each item of a template's revealed list, in seconds from the graphic's start.
+ * `words` are the voiceover's word timings (µs, relative to the voice clip) and `offsetUs` is where
+ * the voice starts relative to the graphic. Items are matched in order by their most distinctive word
+ * (the last key word, then any other); unmatched items get -1 (the template spaces them evenly).
+ * Returns undefined when nothing matched.
+ */
+export function narrationCues(
+  template: string,
+  params: MotionParams,
+  words: readonly (readonly [string, number, number])[],
+  offsetUs = 0,
+): number[] | undefined {
+  const t = byId.get(template)
+  if (!t?.reveal || !words.length) return undefined
+  const items = parseMotionParams(template, params)[t.reveal.key]
+  if (!Array.isArray(items) || !items.length) return undefined
+  const spoken = words.map(([w, start]) => ({ w: stem(w), start }))
+  let cursor = 0
+  let found = 0
+  const out = items.map((item) => {
+    const keys = keyWords(t.reveal!.say(item))
+    // Most distinctive first: the last key word, then the others.
+    for (const k of [...keys].reverse()) {
+      const at = spoken.findIndex((x, i) => i >= cursor && x.w === k)
+      if (at >= 0) {
+        // The item starts where its phrase starts: look back a few words for its other key words.
+        let first = at
+        for (let i = at - 1; i >= Math.max(cursor, at - 3); i--) if (keys.includes(spoken[i]!.w)) first = i
+        cursor = at + 1
+        found++
+        return Math.max(0, (spoken[first]!.start + offsetUs) / 1e6)
+      }
+    }
+    return -1
+  })
+  return found ? out : undefined
+}
+
 /**
  * A compact catalog for AI prompts: every template, when to use it, and its params with defaults as
  * a JSON example. Single source of truth for the script tool and the assistant.

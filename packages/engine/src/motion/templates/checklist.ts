@@ -1,11 +1,27 @@
 import { z } from 'zod'
-import { card, check, fitSize, font, hex, list, outro, popIn, short, slideIn, step, text } from '../kit'
+import {
+  card,
+  check,
+  cues,
+  fitSize,
+  font,
+  hex,
+  list,
+  outro,
+  popIn,
+  revealTimes,
+  short,
+  slideIn,
+  step,
+  text,
+} from '../kit'
 import type { MotionTemplate } from '../types'
 
 const Params = z.object({
   title: text('', 48),
   items: list(text('Item', 60), ['Fast setup', 'Works on any device', 'No credit card', 'Cancel anytime'], 6),
   accent: hex,
+  cues,
 })
 type Params = z.infer<typeof Params>
 
@@ -27,6 +43,7 @@ export const checklist: MotionTemplate<Params> = {
     { key: 'accent', label: 'Tick colour', kind: 'color' },
   ],
   heading: 'title',
+  reveal: { key: 'items', say: (x) => String(x) },
   defaultDuration: 4,
   layout: 'box',
   size: (p, pr) => {
@@ -52,9 +69,9 @@ export const checklist: MotionTemplate<Params> = {
       y += s * 0.11
     }
     const n = pr.items.length
-    const per = Math.max(0.3, (env.dur - 0.9) / n)
+    const times = revealTimes(n, pr.cues, 0.4, Math.max(0.3, (env.dur - 0.9) / n))
     pr.items.forEach((item, i) => {
-      const at = 0.4 + i * per
+      const at = times[i]!
       const k = popIn(env.t, at - 0.2, 0.3)
       const done = step(env.t, at, 0.45)
       const cy = y + ih / 2

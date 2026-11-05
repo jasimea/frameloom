@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   appTile,
   card,
+  cues,
   fitSize,
   font,
   hex,
@@ -9,6 +10,7 @@ import {
   iconRef,
   list,
   outro,
+  revealTimes,
   rrect,
   short,
   slideIn,
@@ -40,6 +42,7 @@ const Params = z.object({
     4,
   ),
   accent: hex,
+  cues,
 })
 type Params = z.infer<typeof Params>
 
@@ -68,6 +71,7 @@ export const notification: MotionTemplate<Params> = {
     },
     { key: 'accent', label: 'Wallpaper', kind: 'color' },
   ],
+  reveal: { key: 'notifications', say: (x) => String((x as { title?: unknown }).title ?? '') },
   defaultDuration: 4,
   layout: 'box',
   size: (p) => dims(short(p)),
@@ -103,15 +107,15 @@ export const notification: MotionTemplate<Params> = {
 
     // Banners: newest on top, older ones slide down.
     const n = pr.notifications.length
-    const per = Math.max(0.45, (env.dur - 0.8) / n)
+    const times = revealTimes(n, pr.cues, 0.5, Math.max(0.45, (env.dur - 0.8) / n))
     const bw = w - bezel * 2 - s * 0.03
     const bh = s * 0.11
     const gap = s * 0.015
     const top = y0 + h * 0.3
     let shownCount = 0
-    for (let i = 0; i < n; i++) if (env.t >= 0.5 + i * per) shownCount++
+    for (let i = 0; i < n; i++) if (env.t >= times[i]!) shownCount++
     for (let i = 0; i < n; i++) {
-      const at = 0.5 + i * per
+      const at = times[i]!
       const k = slideIn(env.t, at, 0.4)
       if (k <= 0) continue
       const nt = pr.notifications[i]!
