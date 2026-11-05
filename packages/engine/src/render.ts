@@ -2,6 +2,7 @@ import type {
   CaptionClip,
   Clip,
   MediaClip,
+  MotionClip,
   Project,
   StickerClip,
   TextClip,
@@ -23,6 +24,7 @@ import {
   shapeSticker,
   smoothstep,
 } from './looks'
+import { drawMotionClip, motionAssetIds, motionSize } from './motion'
 import { clipEnd, fadeFactor, frameUs, sourceTimeAt } from './timeline'
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -160,8 +162,22 @@ export function frameRequests(p: Project, t: number, opts: { skipCaptions?: bool
   for (const item of renderPlan(p, t, opts)) {
     if (item.kind === 'transition') out.push(item.a, item.b)
     else if (item.req) out.push(item.req)
+    else if (item.clip.type === 'motion')
+      // Logos a motion graphic draws: requested like still images, so every renderer loads them.
+      for (const id of motionAssetIds(item.clip)) out.push({ clip: imageClip(id), sourceUs: 0, hold: false })
   }
   return out
+}
+
+/** A stand-in media clip for an image asset drawn inside another clip (motion graphic logos). */
+const imageClips = new Map<string, MediaClip>()
+export function imageClip(assetId: string): MediaClip {
+  let c = imageClips.get(assetId)
+  if (!c) {
+    c = { id: `img:${assetId}`, type: 'media', assetId, inPoint: 0, background: null } as unknown as MediaClip
+    imageClips.set(assetId, c)
+  }
+  return c
 }
 
 export const requestKey = (r: FrameRequest) => `${r.clip.id}:${r.hold ? 'h' : 'l'}`
@@ -260,6 +276,7 @@ export function renderFrame(ctx: Ctx2D, project: Project, t: number, frames: Fra
     if (clip.type === 'media') drawMediaClip(ctx, env, clip, item.req!)
     else if (clip.type === 'text') drawText(ctx, env, clip)
     else if (clip.type === 'sticker') drawSticker(ctx, env, clip)
+    else if (clip.type === 'motion') drawMotion(ctx, env, clip)
     else drawCaption(ctx, project, clip, t, clip.transform.opacity * fadeFactor(clip, t))
   }
   ctx.restore()
@@ -754,7 +771,7 @@ export function textBox(ctx: Ctx2D, project: Project, clip: TextClip) {
   return { lines, lineH, widths, width: Math.max(0, ...widths), height: lines.length * lineH }
 }
 
-function placeClip(ctx: Ctx2D, env: Env, clip: TextClip | StickerClip) {
+function placeClip(ctx: Ctx2D, env: Env, clip: TextClip | StickerClip | MotionClip) {
   const alpha = fadeFactor(clip, env.t)
   const { tf, an } = poseAt(env, clip)
   const g = geometry(env, tf, an, 0, 0)
@@ -918,6 +935,14 @@ function drawSticker(ctx: Ctx2D, env: Env, clip: StickerClip) {
   ctx.restore()
 }
 
+// ── Motion graphics ──────────────────────────────────────────────
+function drawMotion(ctx: Ctx2D, env: Env, clip: MotionClip) {
+  placeClip(ctx, env, clip)
+  const p = env.p
+  drawMotionClip(ctx, p, clip, env.t - clip.start, (id) => (p.assets[id] ? env.frames(imageClip(id), 0, false) : null))
+  ctx.restore()
+}
+
 // ── Captions ─────────────────────────────────────────────────────
 const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/
 /** True when text is written right to left (Hebrew, Arabic, Urdu, Persian…). */
@@ -1069,6 +1094,10 @@ export function clipAtPoint(
       h = b.height
     } else if (clip.type === 'sticker') {
       const b = stickerBox(ctx, project, clip)
+      w = b.w
+      h = b.h
+    } else if (clip.type === 'motion') {
+      const b = motionSize(project, clip)
       w = b.w
       h = b.h
     } else {

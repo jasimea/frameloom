@@ -1,4 +1,5 @@
-import type { Clip, Project } from '@frameloom/schema'
+import type { Clip, MotionClip, Project } from '@frameloom/schema'
+import { isFullFrame, motionSize } from './motion'
 
 /**
  * Where overlays may go. Positions are project pixels from the canvas centre (as in `Transform`).
@@ -73,6 +74,11 @@ export function overlayBox(p: Project, c: Clip): Box | null {
     const size = Math.round(shortEdge(p) * 0.3) * scale
     return { x: c.transform.x, y: c.transform.y, w: size, h: size }
   }
+  if (c.type === 'motion') {
+    if (isFullFrame(c)) return null
+    const m = motionSize(p, c)
+    return { x: c.transform.x, y: c.transform.y, w: m.w * scale, h: m.h * scale }
+  }
   if (c.type === 'text') {
     const fs = c.style.fontSize * scale
     const maxW = c.style.maxWidth * p.canvas.width
@@ -84,8 +90,58 @@ export function overlayBox(p: Project, c: Clip): Box | null {
   return null
 }
 
-/** Place a text or sticker clip with `placeBox`. */
+export interface Region {
+  top: number
+  bottom: number
+  left: number
+  right: number
+}
+
+/**
+ * Where a scene's main graphic can go: the safe area, below a top title (when `title`), and above
+ * the captions. Centre-relative project pixels.
+ */
+export function contentArea(p: Project, o: { title?: boolean } = {}): Region {
+  const s = safeArea(p)
+  const band = captionBand(p)
+  const gap = shortEdge(p) * 0.02
+  // Script titles sit at -0.3H with a font of 0.08 × short edge (see script.ts).
+  const titleBottom = -p.canvas.height * 0.3 + shortEdge(p) * 0.06
+  return {
+    left: s.left,
+    right: s.right,
+    top: o.title ? Math.max(s.top, titleBottom + gap) : s.top,
+    bottom: band ? Math.min(s.bottom, band.top - gap) : s.bottom,
+  }
+}
+
+/** Shrink a motion graphic (never grow it) and centre it so it fits inside `r`. */
+export function fitMotionInto(p: Project, c: MotionClip, r: Region) {
+  if (isFullFrame(c)) return
+  const m = motionSize(p, c)
+  if (!m.w || !m.h) return
+  const k = Math.min(1, (r.right - r.left) / m.w, (r.bottom - r.top) / m.h)
+  c.transform.scale = Math.max(0.2, Math.round(k * 1000) / 1000)
+  c.transform.x = Math.round((r.left + r.right) / 2)
+  c.transform.y = Math.round((r.top + r.bottom) / 2)
+}
+
+/** Place a text, sticker or motion clip with `placeBox`. */
 export function fitOverlay(p: Project, c: Clip) {
+  if (c.type === 'motion') {
+    if (isFullFrame(c)) return
+    // Shrink to fit the room left around the captions, then clamp the centre into that room.
+    const r = contentArea(p)
+    const m = motionSize(p, c)
+    if (!m.w || !m.h) return
+    const k = Math.min(c.transform.scale, (r.right - r.left) / m.w, (r.bottom - r.top) / m.h)
+    c.transform.scale = Math.max(0.2, Math.floor(k * 1000) / 1000)
+    const w = m.w * c.transform.scale
+    const h = m.h * c.transform.scale
+    c.transform.x = Math.round(clamp(c.transform.x, r.left + w / 2, r.right - w / 2))
+    c.transform.y = Math.round(clamp(c.transform.y, r.top + h / 2, r.bottom - h / 2))
+    return
+  }
   const b = overlayBox(p, c)
   if (!b) return
   const at = placeBox(p, b)
@@ -97,6 +153,10 @@ export function fitOverlay(p: Project, c: Clip) {
 export function fitAllOverlays(p: Project) {
   for (const t of p.tracks)
     for (const c of t.clips)
-      if ((c.type === 'text' || c.type === 'sticker') && !c.keyframes.x?.length && !c.keyframes.y?.length)
+      if (
+        (c.type === 'text' || c.type === 'sticker' || c.type === 'motion') &&
+        !c.keyframes.x?.length &&
+        !c.keyframes.y?.length
+      )
         fitOverlay(p, c)
 }

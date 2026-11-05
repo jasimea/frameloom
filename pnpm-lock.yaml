@@ -177,6 +177,12 @@ importers:
       mediabunny:
         specifier: 1.65.1
         version: 1.65.1
+      simple-icons:
+        specifier: 16.36.0
+        version: 16.36.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       typescript:
         specifier: 6.0.2
@@ -3221,6 +3227,10 @@ packages:
     peerDependenciesMeta:
       '@types/node':
         optional: true
+
+  simple-icons@16.36.0:
+    resolution: {integrity: sha512-+VNPPkqSOLidFeSgBKUWX4n50WPpDC09hav+BgS26anIF1oQOlGBb8LvwGR+6fYRjo+B6CiKzNBceMPkSVXANQ==}
+    engines: {node: '>=0.12.18'}
 
   sonner@2.0.8:
     resolution: {integrity: sha512-UM/ByIoFra8yzV75n1o0Puu0bw5U/9UNnDacrJNspekBewIfsQ3D6ez1nvlWpt7aTsO6rujQtifBpycwIivqlg==}
@@ -6278,6 +6288,8 @@ snapshots:
       '@img/sharp-win32-ia32': 0.35.5
       '@img/sharp-win32-x64': 0.35.5
       '@types/node': 22.20.5
+
+  simple-icons@16.36.0: {}
 
   sonner@2.0.8(@types/react@19.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:

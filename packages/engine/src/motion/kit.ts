@@ -1,0 +1,286 @@
+import { z } from 'zod'
+import { clamp01, easeOutBack, easeOutCubic } from '../looks'
+import type { Ctx2D } from '../render'
+import { brandIcon } from './icons'
+import type { MotionEnv } from './types'
+
+/**
+ * Building blocks shared by every motion template: cards, bubbles, app tiles, check marks, text
+ * that fits, and timing helpers. Everything is a pure function of time, so preview, export and
+ * cloud render draw identical frames.
+ */
+
+// ── Params ───────────────────────────────────────────────────────
+/** A text param that never fails validation: trimmed, capped, default when empty or wrong. */
+export const text = (def: string, max = 120) =>
+  z
+    .string()
+    .transform((s) => s.replace(/\s+/g, ' ').trim().slice(0, max))
+    .catch(def)
+    .default(def)
+
+export const hex = z
+  .string()
+  .regex(/^#[0-9a-f]{3,8}$/i)
+  .optional()
+  .catch(undefined)
+
+/** A logo ref: brand slug ("whatsapp") or uploaded image ("asset:<id>"). */
+export const iconRef = (def: string) =>
+  z
+    .string()
+    .transform((s) => s.trim().slice(0, 80))
+    .catch(def)
+    .default(def)
+
+/** A list that keeps its valid items, trimmed to `max` (falls back to `def` if nothing is usable). */
+export function list<T extends z.ZodType>(item: T, def: z.infer<T>[], max: number) {
+  return z
+    .array(z.unknown())
+    .transform((xs) => {
+      const ok = xs.flatMap((x) => {
+        const r = item.safeParse(x)
+        return r.success ? [r.data as z.infer<T>] : []
+      })
+      return ok.length ? ok.slice(0, max) : def
+    })
+    .catch(def)
+    .default(def)
+}
+
+/** Short edge of the canvas: the unit every template size derives from. */
+export const short = (p: { canvas: { width: number; height: number } }) => Math.min(p.canvas.width, p.canvas.height)
+
+// ── Timing ───────────────────────────────────────────────────────
+/** Progress 0→1 of a step that starts at `at` seconds and lasts `len`. */
+export const step = (t: number, at: number, len: number) => clamp01((t - at) / Math.max(1e-6, len))
+/** Eased entrance with overshoot (pops). */
+export const popIn = (t: number, at: number, len = 0.45) => easeOutBack(step(t, at, len))
+export const slideIn = (t: number, at: number, len = 0.5) => easeOutCubic(step(t, at, len))
+/** Fade the whole graphic out over the last `len` seconds. */
+export const outro = (env: MotionEnv, len = 0.35) => 1 - step(env.t, env.dur - len, len)
+
+// ── Colour ───────────────────────────────────────────────────────
+function rgb(hexColor: string): [number, number, number] {
+  let h = hexColor.replace('#', '')
+  if (h.length === 3 || h.length === 4)
+    h = h
+      .slice(0, 3)
+      .split('')
+      .map((c) => c + c)
+      .join('')
+  const n = Number.parseInt(h.slice(0, 6), 16)
+  return Number.isNaN(n) ? [99, 102, 241] : [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+export const luma = (c: string) => {
+  const [r, g, b] = rgb(c)
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255
+}
+/** Readable text colour on a fill. */
+export const onColor = (fill: string) => (luma(fill) > 0.62 ? '#0b0f19' : '#ffffff')
+export const alpha = (c: string, a: number) => {
+  const [r, g, b] = rgb(c)
+  return `rgba(${r},${g},${b},${a})`
+}
+/** Mix a colour with white (amt > 0) or black (amt < 0). */
+export function tint(c: string, amt: number) {
+  const [r, g, b] = rgb(c)
+  const to = amt > 0 ? 255 : 0
+  const k = Math.abs(amt)
+  const m = (x: number) => Math.round(x + (to - x) * k)
+  return `rgb(${m(r)},${m(g)},${m(b)})`
+}
+
+// ── Shapes ───────────────────────────────────────────────────────
+export function rrect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2))
+  ctx.beginPath()
+  ctx.moveTo(x + rr, y)
+  ctx.arcTo(x + w, y, x + w, y + h, rr)
+  ctx.arcTo(x + w, y + h, x, y + h, rr)
+  ctx.arcTo(x, y + h, x, y, rr)
+  ctx.arcTo(x, y, x + w, y, rr)
+  ctx.closePath()
+}
+
+/** A soft-shadowed card. */
+export function card(
+  ctx: Ctx2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  o: { r: number; fill: string; shadow?: number },
+) {
+  ctx.save()
+  if (o.shadow !== 0) {
+    ctx.shadowColor = 'rgba(0,0,0,0.28)'
+    ctx.shadowBlur = o.shadow ?? h * 0.06
+    ctx.shadowOffsetY = (o.shadow ?? h * 0.06) * 0.3
+  }
+  ctx.fillStyle = o.fill
+  rrect(ctx, x, y, w, h, o.r)
+  ctx.fill()
+  ctx.restore()
+}
+
+/** A tick drawn progressively (p 0→1) inside a filled circle. */
+export function check(ctx: Ctx2D, cx: number, cy: number, r: number, p: number, fill: string) {
+  if (p <= 0) return
+  ctx.save()
+  ctx.fillStyle = fill
+  ctx.beginPath()
+  ctx.arc(cx, cy, r * easeOutBack(clamp01(p * 1.6)), 0, Math.PI * 2)
+  ctx.fill()
+  const k = clamp01((p - 0.3) / 0.7)
+  if (k > 0) {
+    const pts: [number, number][] = [
+      [cx - r * 0.45, cy + r * 0.02],
+      [cx - r * 0.12, cy + r * 0.34],
+      [cx + r * 0.5, cy - r * 0.32],
+    ]
+    const seg1 = Math.hypot(pts[1]![0] - pts[0]![0], pts[1]![1] - pts[0]![1])
+    const seg2 = Math.hypot(pts[2]![0] - pts[1]![0], pts[2]![1] - pts[1]![1])
+    const d = k * (seg1 + seg2)
+    ctx.strokeStyle = onColor(fill)
+    ctx.lineWidth = r * 0.22
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.beginPath()
+    ctx.moveTo(...pts[0]!)
+    if (d <= seg1) {
+      const f = d / seg1
+      ctx.lineTo(pts[0]![0] + (pts[1]![0] - pts[0]![0]) * f, pts[0]![1] + (pts[1]![1] - pts[0]![1]) * f)
+    } else {
+      ctx.lineTo(...pts[1]!)
+      const f = (d - seg1) / seg2
+      ctx.lineTo(pts[1]![0] + (pts[2]![0] - pts[1]![0]) * f, pts[1]![1] + (pts[2]![1] - pts[1]![1]) * f)
+    }
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** Three bouncing dots (someone is typing). */
+export function typing(ctx: Ctx2D, cx: number, cy: number, size: number, t: number, color: string) {
+  ctx.save()
+  ctx.fillStyle = color
+  for (let i = 0; i < 3; i++) {
+    const b = Math.max(0, Math.sin((t * 7 - i * 0.7) % (Math.PI * 2)))
+    ctx.beginPath()
+    ctx.arc(cx + (i - 1) * size * 1.6, cy - b * size * 0.6, size * 0.5, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+// ── Text ─────────────────────────────────────────────────────────
+export const font = (weight: number, size: number, family: string) =>
+  `${weight} ${Math.max(1, Math.round(size))}px "${family}", "Geist Variable", system-ui, sans-serif`
+
+/** Largest size ≤ `size` at which `str` fits in `maxW` on one line. */
+export function fitSize(ctx: Ctx2D, str: string, maxW: number, size: number, weight: number, family: string) {
+  ctx.font = font(weight, size, family)
+  const w = ctx.measureText(str).width
+  return w <= maxW || w === 0 ? size : Math.max(size * 0.45, (size * maxW) / w)
+}
+
+/** Greedy word wrap, at most `maxLines` (the last line gets an ellipsis if cut). */
+export function wrap(ctx: Ctx2D, str: string, maxW: number, maxLines = 3) {
+  const words = str.split(/\s+/).filter(Boolean)
+  const lines: string[] = []
+  let cur = ''
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w
+    if (ctx.measureText(next).width <= maxW || !cur) cur = next
+    else {
+      lines.push(cur)
+      cur = w
+    }
+  }
+  if (cur) lines.push(cur)
+  if (lines.length > maxLines) {
+    const kept = lines.slice(0, maxLines)
+    kept[maxLines - 1] = `${kept[maxLines - 1]!.replace(/\s*\S*$/, '')}…`
+    return kept
+  }
+  return lines
+}
+
+/** Text revealed character by character (p 0→1). */
+export const typed = (str: string, p: number) => [...str].slice(0, Math.ceil([...str].length * clamp01(p))).join('')
+
+// ── App tiles ────────────────────────────────────────────────────
+const iconPaths = new Map<string, Path2D>()
+function iconPath(d: string) {
+  let p = iconPaths.get(d)
+  if (!p) {
+    p = new Path2D(d)
+    iconPaths.set(d, p)
+  }
+  return p
+}
+
+/** Human name for an icon ref (for labels). */
+export function iconName(ref: string) {
+  if (ref.startsWith('asset:')) return ''
+  return brandIcon(ref)?.title ?? ref.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+/**
+ * An app tile: the brand logo on its colour (rounded square like a phone icon), an uploaded image,
+ * or a neutral letter tile when the brand isn't in the set.
+ */
+export function appTile(env: MotionEnv, ref: string, cx: number, cy: number, size: number) {
+  const { ctx } = env
+  const x = cx - size / 2
+  const y = cy - size / 2
+  const r = size * 0.23
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.3)'
+  ctx.shadowBlur = size * 0.12
+  ctx.shadowOffsetY = size * 0.04
+  if (ref.startsWith('asset:')) {
+    const img = env.image(ref.slice(6))
+    ctx.fillStyle = '#ffffff'
+    rrect(ctx, x, y, size, size, r)
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    if (img) {
+      ctx.save()
+      rrect(ctx, x, y, size, size, r)
+      ctx.clip()
+      const k = Math.min((size * 0.84) / img.width, (size * 0.84) / img.height)
+      const w = img.width * k
+      const h = img.height * k
+      ctx.drawImage(img.image, cx - w / 2, cy - h / 2, w, h)
+      ctx.restore()
+    }
+    ctx.restore()
+    return
+  }
+  const icon = brandIcon(ref)
+  const fill = icon ? `#${icon.hex}` : tint(env.accent, -0.1)
+  ctx.fillStyle = fill
+  rrect(ctx, x, y, size, size, r)
+  ctx.fill()
+  ctx.shadowColor = 'transparent'
+  const fg = onColor(fill)
+  if (icon) {
+    const k = (size * 0.58) / 24
+    ctx.translate(cx - 12 * k, cy - 12 * k)
+    ctx.scale(k, k)
+    ctx.fillStyle = fg
+    ctx.fill(iconPath(icon.path))
+  } else {
+    ctx.fillStyle = fg
+    ctx.font = font(800, size * 0.5, env.heading)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText((iconName(ref)[0] ?? '?').toUpperCase(), cx, cy + size * 0.03)
+  }
+  ctx.restore()
+}
+
+/** Asset ids referenced by icon refs (so exports and cloud render load them). */
+export const iconAssetIds = (refs: string[]) => refs.filter((r) => r.startsWith('asset:')).map((r) => r.slice(6))

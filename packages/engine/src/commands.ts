@@ -3,6 +3,7 @@ import type {
   Asset,
   Clip,
   MediaClip,
+  MotionClip,
   Project,
   TextClip,
   TextStyle,
@@ -52,7 +53,15 @@ export const mediaExtras = () => ({
 })
 
 export const idPrefix = (c: Pick<Clip, 'type'>) =>
-  c.type === 'text' ? 'txt' : c.type === 'caption' ? 'cap' : c.type === 'sticker' ? 'stk' : 'clp'
+  c.type === 'text'
+    ? 'txt'
+    : c.type === 'caption'
+      ? 'cap'
+      : c.type === 'sticker'
+        ? 'stk'
+        : c.type === 'motion'
+          ? 'mot'
+          : 'clp'
 
 export function newId(prefix: string) {
   counter = (counter + 1) % 1e6
@@ -193,6 +202,7 @@ export function moveClip(p: Project, id: string, start: number, trackId?: string
 function compatible(clip: Clip, p: Project, kind: TrackKind) {
   if (clip.type === 'text' || clip.type === 'sticker') return kind === 'text' || kind === 'overlay'
   if (clip.type === 'caption') return kind === 'caption'
+  if (clip.type === 'motion') return kind === 'overlay'
   const a = p.assets[clip.assetId]
   if (!a) return false
   if (a.kind === 'audio') return kind === 'audio'
@@ -334,6 +344,8 @@ type ClipPatch = Partial<Omit<MediaClip, 'type' | 'transform' | 'adjust'>> &
     transform?: Partial<MediaClip['transform']>
     adjust?: Partial<MediaClip['adjust']>
     style?: Partial<TextStyle>
+    /** Motion graphic params (merged into the existing ones). */
+    params?: MotionClip['params']
   }
 
 /** Shallow-merge editable properties (nested objects are merged too). */
@@ -345,6 +357,7 @@ export function updateClip(p: Project, id: string, patch: ClipPatch) {
     transform,
     adjust,
     style,
+    params,
     start: _s,
     duration: _d,
     id: _i,
@@ -358,6 +371,7 @@ export function updateClip(p: Project, id: string, patch: ClipPatch) {
   if (transform) Object.assign(c.transform, transform)
   if (adjust && c.type === 'media') Object.assign(c.adjust, adjust)
   if (style && c.type === 'text') Object.assign(c.style, style)
+  if (params && c.type === 'motion') c.params = { ...c.params, ...params }
   if (c.type === 'text' && typeof patch.text === 'string') c.name = patch.text.slice(0, 40)
 }
 
@@ -403,7 +417,11 @@ export function setAspect(p: Project, aspect: AspectKey) {
       for (const kf of c.keyframes.x ?? []) kf.v = Math.round(kf.v * sx)
       for (const kf of c.keyframes.y ?? []) kf.v = Math.round(kf.v * sy)
       if (c.type === 'text') c.style.fontSize = Math.max(8, Math.round(c.style.fontSize * k))
-      if ((c.type === 'text' || c.type === 'sticker') && !c.keyframes.x?.length && !c.keyframes.y?.length)
+      if (
+        (c.type === 'text' || c.type === 'sticker' || c.type === 'motion') &&
+        !c.keyframes.x?.length &&
+        !c.keyframes.y?.length
+      )
         fitOverlay(p, c)
     }
 }

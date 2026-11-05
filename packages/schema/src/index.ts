@@ -323,7 +323,19 @@ export const StickerClip = ClipBase.extend({
 })
 export type StickerClip = z.infer<typeof StickerClip>
 
-export const Clip = z.discriminatedUnion('type', [MediaClip, TextClip, CaptionClip, StickerClip])
+// ── Motion graphics ───────────────────────────────────────────────
+/**
+ * An animated template drawn by the engine (app grid, chat, calendar card…). `params` are validated
+ * by the template itself, tolerantly, so documents from newer or older template versions still load.
+ */
+export const MotionClip = ClipBase.extend({
+  type: z.literal('motion'),
+  template: z.string().min(1).max(60),
+  params: z.record(z.string(), z.json()).default({}),
+})
+export type MotionClip = z.infer<typeof MotionClip>
+
+export const Clip = z.discriminatedUnion('type', [MediaClip, TextClip, CaptionClip, StickerClip, MotionClip])
 export type Clip = z.infer<typeof Clip>
 
 // ── Tracks & project ──────────────────────────────────────────────

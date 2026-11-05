@@ -6,6 +6,7 @@ import {
   formatTime,
   keyedTransform,
   mediaSize,
+  motionSize,
   projectDuration,
   setAspect,
   stickerBox,
@@ -88,6 +89,10 @@ export function Preview() {
       h = b.height
     } else if (c.type === 'sticker') {
       const b = stickerBox(measureCtx, doc, c)
+      w = b.w
+      h = b.h
+    } else if (c.type === 'motion') {
+      const b = motionSize(doc, c)
       w = b.w
       h = b.h
     } else {

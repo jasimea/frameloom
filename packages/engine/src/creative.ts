@@ -9,6 +9,7 @@ import type {
   KeyframeProp,
   Mask,
   MediaClip,
+  MotionClip,
   Project,
   StickerClip,
   Track,
@@ -19,7 +20,9 @@ import type {
 import { defaultTransform, US } from '@frameloom/schema'
 import { duckEnvelope } from './audio-analysis'
 import { clipExtras, insertAsset, newId, trackWithRoom } from './commands'
+import { fitOverlay } from './layout'
 import { DEFAULT_TRANSITION_US, keyValue, upsertKey } from './looks'
+import { motionTemplate, parseMotionParams } from './motion'
 import { clipEnd, findClip, frameUs, sortClips } from './timeline'
 
 /** Phase 4 editing commands: looks, motion, compositing and audio. Run them through History.apply(). */
@@ -71,6 +74,45 @@ export function addSticker(
   }
   track.clips.push(clip)
   sortClips(track)
+  return clip.id
+}
+
+/**
+ * Add a motion graphic (a template from the catalog) on an overlay track named "Graphics". It is
+ * fitted inside the frame and off the captions; templates animate themselves, so the clip has no
+ * extra entrance animation.
+ */
+export function addMotion(
+  p: Project,
+  template: string,
+  at: number,
+  opts: { duration?: number; params?: Record<string, unknown>; x?: number; y?: number; fit?: boolean } = {},
+): string | null {
+  const t = motionTemplate(template)
+  if (!t) return null
+  const duration = Math.max(500_000, Math.round(opts.duration ?? t.defaultDuration * 1e6))
+  const start = Math.max(0, Math.round(at))
+  const track = trackWithRoom(p, ['overlay'], start, duration, 'overlay')
+  if (track.clips.length === 0 && /^Overlay/.test(track.name)) {
+    const n = p.tracks.filter((x) => /^Graphics/.test(x.name)).length
+    track.name = n ? `Graphics ${n + 1}` : 'Graphics'
+  }
+  const clip: MotionClip = {
+    id: newId('mot'),
+    type: 'motion',
+    name: t.label,
+    template,
+    params: parseMotionParams(template, opts.params ?? {}),
+    start,
+    duration,
+    fadeIn: 0,
+    fadeOut: 0,
+    transform: { ...defaultTransform(), x: opts.x ?? 0, y: opts.y ?? 0 },
+    ...clipExtras(),
+  }
+  track.clips.push(clip)
+  sortClips(track)
+  if (opts.fit !== false) fitOverlay(p, clip)
   return clip.id
 }
 

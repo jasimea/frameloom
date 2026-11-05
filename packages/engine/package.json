@@ -15,7 +15,9 @@
     "@mediabunny/aac-encoder": "1.65.1",
     "gifenc": "^1.0.3",
     "immer": "11.2.9",
-    "mediabunny": "1.65.1"
+    "mediabunny": "1.65.1",
+    "simple-icons": "16.36.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "typescript": "6.0.2",
