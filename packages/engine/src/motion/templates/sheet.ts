@@ -23,7 +23,8 @@ const cell = z.string().transform((s) => s.trim().slice(0, 24))
 const row = z.array(cell).min(1).max(5)
 
 const Params = z.object({
-  app: iconRef('googlesheets'),
+  /** Spreadsheet/CRM logo (optional). */
+  app: iconRef(''),
   title: text('Orders', 32),
   columns: z
     .array(cell)
@@ -84,14 +85,17 @@ export const sheet: MotionTemplate<Params> = {
 
     // Title bar.
     const th = s * 0.11
-    appTile(env, pr.app, x0 + th * 0.55, y0 + th / 2, th * 0.55)
+    if (pr.app) appTile(env, pr.app, x0 + th * 0.55, y0 + th / 2, th * 0.55)
     ctx.fillStyle = '#111827'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.font = font(700, s * 0.04, env.body)
-    ctx.fillText(pr.title, x0 + th, y0 + th / 2)
+    ctx.fillText(pr.title, pr.app ? x0 + th : x0 + s * 0.035, y0 + th / 2)
 
-    const cols = pr.columns.length
+    // Show only the columns the data fills (a heading over an always-empty column looks broken).
+    const used = Math.max(0, pr.newRow.length, ...pr.rows.map((r) => r.length))
+    const columns = pr.columns.slice(0, Math.max(1, Math.min(pr.columns.length, used || pr.columns.length)))
+    const cols = columns.length
     const gx = x0 + s * 0.03
     const gw = w - s * 0.06
     const cw = gw / cols
@@ -104,7 +108,7 @@ export const sheet: MotionTemplate<Params> = {
     // Header row.
     ctx.fillStyle = '#f3f4f6'
     ctx.fillRect(gx, y, gw, rh)
-    pr.columns.forEach((c, i) => {
+    columns.forEach((c, i) => {
       cellText(c, i, y, 700, '#6b7280')
     })
     y += rh
@@ -116,7 +120,7 @@ export const sheet: MotionTemplate<Params> = {
       ctx.moveTo(gx, y)
       ctx.lineTo(gx + gw, y)
       ctx.stroke()
-      pr.columns.forEach((_, i) => {
+      columns.forEach((_, i) => {
         cellText(r[i] ?? '', i, y, 500, '#374151')
       })
       y += rh
@@ -133,7 +137,7 @@ export const sheet: MotionTemplate<Params> = {
       ctx.fillStyle = accent
       ctx.fillRect(gx, y, s * 0.006, rh)
       const per = Math.max(0.25, (env.dur - at - 1.2) / cols)
-      pr.columns.forEach((_, i) => {
+      columns.forEach((_, i) => {
         const str = pr.newRow[i] ?? ''
         const p = step(env.t, at + 0.35 + i * per, per * 0.8)
         if (p <= 0) return

@@ -75,7 +75,7 @@ for (const theme of ['dark', 'light'] as const) {
     await page.getByRole('button', { name: 'Add Chat conversation graphic' }).click()
     await expect(page.getByTestId('motion-fields')).toBeVisible()
     found.push(...(await scan(page, '/edit graphic inspector')))
-    await page.getByRole('button', { name: 'App: WhatsApp. Change' }).click()
+    await page.getByRole('button', { name: 'App', exact: true }).click()
     await expect(page.getByTestId('logo-picker')).toBeVisible()
     found.push(...(await scan(page, '/edit logo picker')))
     await page.keyboard.press('Escape')

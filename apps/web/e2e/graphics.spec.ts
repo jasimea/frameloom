@@ -61,15 +61,16 @@ test('graphics: add from the gallery, edit in the inspector, swap and upload log
   await page.getByRole('button', { name: 'Remove message 2' }).click()
   await expect.poll(async () => (motions(await doc(page))[0]!.params.messages as unknown[]).length).toBe(2)
 
-  // Logo picker: search and pick another app.
-  await page.getByRole('button', { name: 'App: WhatsApp. Change' }).click()
+  // No app logo unless one is chosen; the logo picker: search and pick an app.
+  expect(motions(await doc(page))[0]!.params.app).toBe('')
+  await page.getByRole('button', { name: 'App', exact: true }).click()
   await page.getByLabel('Search logos').fill('tele')
   await page.getByTestId('logo-picker').getByRole('button', { name: 'Telegram' }).click()
   await expect.poll(async () => motions(await doc(page))[0]!.params.app).toBe('telegram')
 
   // Undo puts it back.
   await page.keyboard.press('ControlOrMeta+z')
-  await expect.poll(async () => motions(await doc(page))[0]!.params.app).toBe('whatsapp')
+  await expect.poll(async () => motions(await doc(page))[0]!.params.app).toBe('')
 
   // An app grid with an uploaded logo of your own.
   await rail(page, 'Graphics').click()

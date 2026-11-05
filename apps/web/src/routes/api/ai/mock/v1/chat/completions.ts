@@ -156,17 +156,22 @@ export function mockTask(system: string, user: string): unknown {
       scenes: [
         {
           title: 'Wait for it',
-          narration: `Here is the one thing nobody tells you about ${topic}.`,
+          narration: `Here is the one thing nobody tells you about ${topic}, and you won't find it in Notion or Gmail.`,
           visual: 'clip',
           seconds: each,
-          graphic: { template: 'app-merge', params: { apps: ['gmail', 'googlesheets', 'notion'], into: 'whatsapp' } },
+          // Logos for brands the script names are kept; the others (TikTok) must be removed.
+          graphic: { template: 'app-grid', params: { apps: ['notion', 'gmail', 'tiktok'] } },
         },
         {
           title: 'The secret',
           narration: 'Start small, stay consistent, and measure what matters every week.',
           visual: 'clip b',
           seconds: each,
-          graphic: { template: 'checklist', params: { items: ['Start small', 'Stay consistent', 'Measure weekly'] } },
+          // The model's own colour must be dropped (the brand decides).
+          graphic: {
+            template: 'checklist',
+            params: { items: ['Start small', 'Stay consistent', 'Measure weekly'], accent: '#ff0000' },
+          },
         },
         {
           title: 'Try it today',

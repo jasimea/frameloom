@@ -26,6 +26,7 @@ export const appMerge: MotionTemplate<Params> = {
     { key: 'label', label: 'Caption', kind: 'text', max: 60 },
     { key: 'accent', label: 'Accent', kind: 'color' },
   ],
+  requires: ['apps', 'into'],
   defaultDuration: 3.5,
   layout: 'box',
   size: (p) => {

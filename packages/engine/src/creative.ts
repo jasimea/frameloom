@@ -19,7 +19,7 @@ import type {
 } from '@frameloom/schema'
 import { defaultTransform, US } from '@frameloom/schema'
 import { duckEnvelope } from './audio-analysis'
-import { clipExtras, insertAsset, newId, trackWithRoom } from './commands'
+import { addTrack, clipExtras, insertAsset, newId, trackWithRoom } from './commands'
 import { fitOverlay } from './layout'
 import { DEFAULT_TRANSITION_US, keyValue, upsertKey } from './looks'
 import { motionTemplate, parseMotionParams } from './motion'
@@ -77,6 +77,25 @@ export function addSticker(
   return clip.id
 }
 
+/** An overlay track named "Background", directly above the video tracks, with room for the range. */
+function backgroundTrack(p: Project, start: number, duration: number): Track {
+  const free = p.tracks.find(
+    (t) =>
+      t.kind === 'overlay' &&
+      /^Background/.test(t.name) &&
+      !t.locked &&
+      !t.clips.some((c) => c.start < start + duration && c.start + c.duration > start),
+  )
+  if (free) return free
+  const n = p.tracks.filter((t) => /^Background/.test(t.name)).length
+  const track = addTrack(p, 'overlay', n ? `Background ${n + 1}` : 'Background')
+  // Move it under every other overlay: right after the last video track.
+  p.tracks.splice(p.tracks.indexOf(track), 1)
+  const lastVideo = p.tracks.reduce((a, t, i) => (t.kind === 'video' ? i : a), -1)
+  p.tracks.splice(lastVideo + 1, 0, track)
+  return track
+}
+
 /**
  * Add a motion graphic (a template from the catalog) on an overlay track named "Graphics". It is
  * fitted inside the frame and off the captions; templates animate themselves, so the clip has no
@@ -86,13 +105,23 @@ export function addMotion(
   p: Project,
   template: string,
   at: number,
-  opts: { duration?: number; params?: Record<string, unknown>; x?: number; y?: number; fit?: boolean } = {},
+  opts: {
+    duration?: number
+    params?: Record<string, unknown>
+    x?: number
+    y?: number
+    fit?: boolean
+    /** Put it on the "Background" track, under every other overlay (backdrops). */
+    background?: boolean
+  } = {},
 ): string | null {
   const t = motionTemplate(template)
   if (!t) return null
   const duration = Math.max(500_000, Math.round(opts.duration ?? t.defaultDuration * 1e6))
   const start = Math.max(0, Math.round(at))
-  const track = trackWithRoom(p, ['overlay'], start, duration, 'overlay')
+  const track = opts.background
+    ? backgroundTrack(p, start, duration)
+    : trackWithRoom(p, ['overlay'], start, duration, 'overlay')
   if (track.clips.length === 0 && /^Overlay/.test(track.name)) {
     const n = p.tracks.filter((x) => /^Graphics/.test(x.name)).length
     track.name = n ? `Graphics ${n + 1}` : 'Graphics'

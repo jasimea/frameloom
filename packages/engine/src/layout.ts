@@ -126,37 +126,145 @@ export function fitMotionInto(p: Project, c: MotionClip, r: Region) {
   c.transform.y = Math.round((r.top + r.bottom) / 2)
 }
 
-/** Place a text, sticker or motion clip with `placeBox`. */
+// ── Overlap with other overlays ───────────────────────────────────
+/** Titles anchor the layout; graphics avoid titles; stickers avoid both. */
+const RANK: Partial<Record<Clip['type'], number>> = { text: 0, motion: 1, sticker: 2 }
+
+/** Boxes of overlays shown at the same time as `c` that it must stay clear of. */
+export function obstaclesFor(p: Project, c: Clip): Box[] {
+  const rank = RANK[c.type]
+  if (rank === undefined) return []
+  const out: Box[] = []
+  for (const t of p.tracks) {
+    if (t.hidden || (t.kind !== 'overlay' && t.kind !== 'text')) continue
+    for (const o of t.clips) {
+      if (o.id === c.id || o.start >= c.start + c.duration || o.start + o.duration <= c.start) continue
+      const r = RANK[o.type]
+      if (r === undefined || r > rank || (r === rank && o.type !== 'text')) continue
+      if (o.type === 'motion' && isFullFrame(o)) continue
+      const b = overlayBox(p, o)
+      if (b) out.push(b)
+    }
+  }
+  return out
+}
+
+const hits = (a: Box, b: Box, gap: number) =>
+  Math.abs(a.x - b.x) * 2 < a.w + b.w + gap * 2 && Math.abs(a.y - b.y) * 2 < a.h + b.h + gap * 2
+
+/**
+ * Move a box (centre) the shortest distance so it clears `obstacles`, staying inside the safe area
+ * and off the captions. Searches the whole safe area on a fine grid and keeps the nearest free spot.
+ * Unchanged when nothing collides; null when no spot fits at this size.
+ */
+export function freeSpot(p: Project, b: Box, obstacles: Box[]): { x: number; y: number } | null {
+  const gap = shortEdge(p) * 0.02
+  const s = safeArea(p)
+  const band = captionBand(p)
+  const ok = (x: number, y: number) => {
+    const c = { x, y, w: b.w, h: b.h }
+    if (band && y + b.h / 2 > band.top && y - b.h / 2 < band.bottom) return false
+    return !obstacles.some((o) => hits(c, o, gap))
+  }
+  if (ok(b.x, b.y)) return { x: b.x, y: b.y }
+  const step = shortEdge(p) * 0.03
+  const x0 = s.left + b.w / 2
+  const x1 = s.right - b.w / 2
+  const y0 = s.top + b.h / 2
+  const y1 = s.bottom - b.h / 2
+  if (x0 > x1 || y0 > y1) return null
+  let best: { x: number; y: number } | null = null
+  let dist = Number.POSITIVE_INFINITY
+  for (let y = y0; y <= y1 + 1e-6; y += step)
+    for (let x = x0; x <= x1 + 1e-6; x += step) {
+      const d = Math.hypot(x - b.x, y - b.y)
+      if (d < dist && ok(x, y)) {
+        dist = d
+        best = { x: Math.round(x), y: Math.round(y) }
+      }
+    }
+  return best
+}
+
+/** `freeSpot`, keeping the box where it is when no spot fits. */
+export function avoidOverlays(p: Project, b: Box, obstacles: Box[]): { x: number; y: number } {
+  return freeSpot(p, b, obstacles) ?? { x: b.x, y: b.y }
+}
+
+/** The tallest free horizontal band of `r` that no obstacle crosses (for shrinking a graphic into). */
+function freeBand(r: Region, obstacles: Box[], gap: number): Region {
+  const cuts = obstacles
+    .filter((o) => o.x + o.w / 2 > r.left && o.x - o.w / 2 < r.right)
+    .map((o) => [o.y - o.h / 2 - gap, o.y + o.h / 2 + gap] as const)
+    .sort((a, b) => a[0] - b[0])
+  let best: Region = { ...r, bottom: r.top }
+  let top = r.top
+  for (const [a, b] of [...cuts, [r.bottom, r.bottom] as const]) {
+    const bottom = Math.min(a, r.bottom)
+    if (bottom - top > best.bottom - best.top) best = { ...r, top, bottom }
+    top = Math.max(top, b)
+  }
+  return best.bottom - best.top > 0 ? best : r
+}
+
+/** Place a text, sticker or motion clip: inside the frame, off the captions and clear of overlays shown with it. */
 export function fitOverlay(p: Project, c: Clip) {
   if (c.type === 'motion') {
     if (isFullFrame(c)) return
     // Shrink to fit the room left around the captions, then clamp the centre into that room.
-    const r = contentArea(p)
+    let r = contentArea(p)
     const m = motionSize(p, c)
     if (!m.w || !m.h) return
-    const k = Math.min(c.transform.scale, (r.right - r.left) / m.w, (r.bottom - r.top) / m.h)
+    const obstacles = obstaclesFor(p, c)
+    const fits = (k: number, region: Region) => {
+      const w = m.w * k
+      const h = m.h * k
+      return {
+        x: clamp(c.transform.x, region.left + w / 2, region.right - w / 2),
+        y: clamp(c.transform.y, region.top + h / 2, region.bottom - h / 2),
+        w,
+        h,
+      }
+    }
+    let k = Math.min(c.transform.scale, (r.right - r.left) / m.w, (r.bottom - r.top) / m.h)
+    let at = fits(k, r)
+    if (obstacles.length && obstacles.some((o) => hits({ ...at }, o, shortEdge(p) * 0.02))) {
+      const moved = avoidOverlays(p, at, obstacles)
+      if (moved.x !== at.x || moved.y !== at.y) at = { ...at, ...moved }
+      else {
+        // No room beside them at this size: shrink into the tallest free band.
+        r = freeBand(r, obstacles, shortEdge(p) * 0.02)
+        k = Math.min(k, (r.right - r.left) / m.w, (r.bottom - r.top) / m.h)
+        at = fits(k, r)
+      }
+    }
     c.transform.scale = Math.max(0.2, Math.floor(k * 1000) / 1000)
-    const w = m.w * c.transform.scale
-    const h = m.h * c.transform.scale
-    c.transform.x = Math.round(clamp(c.transform.x, r.left + w / 2, r.right - w / 2))
-    c.transform.y = Math.round(clamp(c.transform.y, r.top + h / 2, r.bottom - h / 2))
+    c.transform.x = Math.round(at.x)
+    c.transform.y = Math.round(at.y)
     return
   }
   const b = overlayBox(p, c)
   if (!b) return
-  const at = placeBox(p, b)
-  c.transform.x = at.x
-  c.transform.y = at.y
+  const placed = placeBox(p, b)
+  const obstacles = obstaclesFor(p, c)
+  let at = freeSpot(p, { ...b, ...placed }, obstacles)
+  // Stickers may shrink a little to find room; titles keep their size (they are the message).
+  if (!at && c.type === 'sticker')
+    for (const k of [0.8, 0.6, 0.45]) {
+      at = freeSpot(p, { ...b, ...placed, w: b.w * k, h: b.h * k }, obstacles)
+      if (at) {
+        c.transform.scale = Math.round(c.transform.scale * k * 1000) / 1000
+        break
+      }
+    }
+  const final = at ?? placed
+  c.transform.x = final.x
+  c.transform.y = final.y
 }
 
-/** Fit every un-animated title and sticker (after captions are built, so they avoid them). */
+/** Fit every un-animated overlay: titles first (they anchor), then graphics, then stickers. */
 export function fitAllOverlays(p: Project) {
-  for (const t of p.tracks)
-    for (const c of t.clips)
-      if (
-        (c.type === 'text' || c.type === 'sticker' || c.type === 'motion') &&
-        !c.keyframes.x?.length &&
-        !c.keyframes.y?.length
-      )
-        fitOverlay(p, c)
+  for (const type of ['text', 'motion', 'sticker'] as const)
+    for (const t of p.tracks)
+      for (const c of t.clips) if (c.type === type && !c.keyframes.x?.length && !c.keyframes.y?.length) fitOverlay(p, c)
 }

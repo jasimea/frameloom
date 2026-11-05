@@ -20,7 +20,7 @@ import {
 } from '@frameloom/schema'
 import { current, isDraft } from 'immer'
 import { envelopeAt } from './audio-analysis'
-import { fitOverlay } from './layout'
+import { fitAllOverlays } from './layout'
 import { shiftKeyframes, splitKeyframes } from './looks'
 import { clipEnd, findClip, findTrack, frameUs, isFree, sortClips, trackEnd } from './timeline'
 
@@ -69,7 +69,7 @@ export function newId(prefix: string) {
   return `${prefix}_${Date.now().toString(36)}${counter.toString(36)}${rnd}`
 }
 
-function addTrack(p: Project, kind: TrackKind, name: string): Track {
+export function addTrack(p: Project, kind: TrackKind, name: string): Track {
   const track: Track = { id: newId('trk'), kind, name, muted: false, hidden: false, locked: false, clips: [] }
   // Keep order: video, overlays, text, audio.
   const order: TrackKind[] = ['video', 'overlay', 'text', 'audio']
@@ -417,13 +417,9 @@ export function setAspect(p: Project, aspect: AspectKey) {
       for (const kf of c.keyframes.x ?? []) kf.v = Math.round(kf.v * sx)
       for (const kf of c.keyframes.y ?? []) kf.v = Math.round(kf.v * sy)
       if (c.type === 'text') c.style.fontSize = Math.max(8, Math.round(c.style.fontSize * k))
-      if (
-        (c.type === 'text' || c.type === 'sticker' || c.type === 'motion') &&
-        !c.keyframes.x?.length &&
-        !c.keyframes.y?.length
-      )
-        fitOverlay(p, c)
     }
+  // Then fit overlays in precedence order (titles, graphics, stickers) so they clear each other.
+  fitAllOverlays(p)
 }
 
 export function renameProject(p: Project, name: string) {

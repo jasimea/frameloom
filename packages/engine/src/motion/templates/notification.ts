@@ -18,7 +18,8 @@ import {
 import type { MotionTemplate } from '../types'
 
 const Note = z.object({
-  app: iconRef('whatsapp'),
+  /** App logo (optional: empty shows the title's initial). */
+  app: iconRef(''),
   title: z
     .string()
     .trim()
@@ -32,9 +33,9 @@ const Params = z.object({
   notifications: list(
     Note,
     [
-      { app: 'whatsapp', title: 'New message', body: 'Hi! Is this still available?' },
-      { app: 'gmail', title: 'Order confirmed', body: 'Your order #1024 is on its way.' },
-      { app: 'googlecalendar', title: 'Meeting in 10 min', body: 'Weekly sync' },
+      { app: '', title: 'New message', body: 'Hi! Is this still available?' },
+      { app: '', title: 'Order confirmed', body: 'Your order #1024 is on its way.' },
+      { app: '', title: 'Reminder', body: 'Meeting in 10 minutes' },
     ],
     4,
   ),
@@ -122,14 +123,14 @@ export const notification: MotionTemplate<Params> = {
       ctx.globalAlpha *= Math.min(1, k * 1.5)
       card(ctx, -bw / 2, y, bw, bh, { r: bh * 0.28, fill: 'rgba(255,255,255,0.92)', shadow: s * 0.01 })
       const icon = bh * 0.42
-      appTile(env, nt.app, -bw / 2 + bh * 0.42, y + bh / 2, icon)
+      appTile(env, nt.app, -bw / 2 + bh * 0.42, y + bh / 2, icon, nt.title)
       const tx = -bw / 2 + bh * 0.8
       const tw = bw / 2 - tx - bh * 0.2
       ctx.textAlign = 'left'
       ctx.textBaseline = 'alphabetic'
       ctx.fillStyle = '#6b7280'
       ctx.font = font(600, bh * 0.15, env.body)
-      ctx.fillText(iconName(nt.app).toUpperCase(), tx, y + bh * 0.3)
+      ctx.fillText((nt.app ? iconName(nt.app) : 'Now').toUpperCase(), tx, y + bh * 0.3)
       ctx.fillStyle = '#111827'
       ctx.font = font(700, fitSize(ctx, nt.title, tw, bh * 0.2, 700, env.body), env.body)
       ctx.fillText(nt.title, tx, y + bh * 0.55)

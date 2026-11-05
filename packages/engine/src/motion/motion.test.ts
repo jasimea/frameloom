@@ -65,7 +65,7 @@ const nums = (calls: Call[]) => calls.flatMap((c) => c.slice(1).filter((x): x is
 
 describe('motion templates', () => {
   it('every template has defaults, a summary and fields', () => {
-    expect(MOTION_TEMPLATES.length).toBe(8)
+    expect(MOTION_TEMPLATES.length).toBe(9)
     for (const t of MOTION_TEMPLATES) {
       expect(t.summary.length).toBeGreaterThan(20)
       expect(Object.keys(motionDefaults(t.id)).length).toBeGreaterThan(0)
@@ -208,5 +208,81 @@ describe('catalog for the AI', () => {
     expect(text).toContain('whatsapp')
     expect(text).toContain('params example: {')
     expect(text.length).toBeLessThan(6000)
+  })
+})
+
+describe('generic template rules', () => {
+  it('books a slot by its time, in any common format, and adds a time that is not listed', async () => {
+    const { bookedSlot, parseClock } = await import('./kit')
+    expect(parseClock('10am')).toBe(600)
+    expect(parseClock('10:30 pm')).toBe(22 * 60 + 30)
+    expect(parseClock('14h05')).toBe(14 * 60 + 5)
+    expect(parseClock('soon')).toBeNull()
+    const slots = ['09:00', '10:00', '11:00']
+    expect(bookedSlot(slots, '10am')).toEqual({ slots, index: 1 })
+    expect(bookedSlot(slots, '10:00')).toEqual({ slots, index: 1 })
+    expect(bookedSlot(slots, 3)).toEqual({ slots, index: 2 })
+    expect(bookedSlot(slots, '10:30')).toEqual({ slots: ['09:00', '10:00', '10:30', '11:00'], index: 2 })
+    // Never more than 5 slots, and the booked one is always kept.
+    const many = bookedSlot(['08:00', '09:00', '10:00', '11:00', '12:00'], '13:00')
+    expect(many.slots).toHaveLength(5)
+    expect(many.slots[many.index]).toBe('13:00')
+  })
+
+  it('draws no third-party logo unless one is named', () => {
+    for (const id of ['chat', 'calendar', 'sheet', 'notification']) {
+      const pr = motionDefaults(id) as Record<string, unknown>
+      const refs = JSON.stringify(pr)
+      for (const b of ['whatsapp', 'googlecalendar', 'googlesheets', 'gmail']) expect(refs).not.toContain(b)
+    }
+  })
+
+  it('a sheet shows only the columns its rows fill', () => {
+    const p = emptyProject('p', 'x', '16:9')
+    const calls = draw(p, 'sheet', 3, {
+      columns: ['Item', 'Cost', 'Price'],
+      rows: [['Mat', 'Free']],
+      newRow: ['Tea', 'Free'],
+    })
+    const texts = calls.filter((c) => c[0] === 'fillText').map((c) => c[1])
+    expect(texts).toContain('Cost')
+    expect(texts).not.toContain('Price')
+  })
+
+  it('backdrops go on a Background track under every other overlay', () => {
+    const p = emptyProject('p', 'x', '9:16')
+    addMotion(p, 'chat', 0)
+    addMotion(p, 'backdrop', 0, { background: true, duration: 4 * US })
+    const overlays = p.tracks.filter((t) => t.kind === 'overlay').map((t) => t.name)
+    expect(overlays[0]).toBe('Background')
+    expect(p.tracks.findIndex((t) => t.name === 'Background')).toBeLessThan(
+      p.tracks.findIndex((t) => t.name === 'Graphics'),
+    )
+  })
+})
+
+describe('logos only for brands the script names', () => {
+  it('keeps named brands and uploads, drops the rest, and drops a logo graphic left empty', async () => {
+    const { keepNamedLogos } = await import('.')
+    const text = 'We answer on WhatsApp and log orders in Google Sheets.'
+    expect(
+      keepNamedLogos('app-grid', { apps: ['whatsapp', 'googlesheets', 'tiktok', 'asset:ast_1'] }, text)?.apps,
+    ).toEqual(['whatsapp', 'googlesheets', 'asset:ast_1'])
+    expect(keepNamedLogos('chat', { app: 'telegram' }, text)?.app).toBe('')
+    expect(keepNamedLogos('chat', { app: 'whatsapp' }, text)?.app).toBe('whatsapp')
+    expect(keepNamedLogos('app-grid', { apps: ['tiktok', 'instagram'] }, text)).toBeNull()
+    const n = keepNamedLogos('notification', { notifications: [{ app: 'gmail', title: 'Order' }] }, text) as {
+      notifications: { app: string }[]
+    }
+    expect(n.notifications[0]!.app).toBe('')
+  })
+})
+
+describe('colour helpers', () => {
+  it('pick readable text on derived colours too', async () => {
+    const { onColor, tint } = await import('./kit')
+    expect(onColor(tint('#2563eb', 0.78))).toBe('#0b0f19')
+    expect(onColor(tint('#2563eb', -0.4))).toBe('#ffffff')
+    expect(onColor('rgba(255,255,255,0.9)')).toBe('#0b0f19')
   })
 })

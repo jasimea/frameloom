@@ -50,6 +50,8 @@ export interface MotionTemplate<P = Record<string, unknown>> {
   fields: readonly MotionField[]
   /** Seconds. */
   defaultDuration: number
+  /** Params that must be non-empty for the graphic to make sense (e.g. the logos of an app grid). */
+  requires?: readonly string[]
   /** 'box' sits inside the frame like a card; 'full' covers the whole canvas. */
   layout: 'box' | 'full'
   /** Untransformed size in project pixels (ignored for 'full'). */

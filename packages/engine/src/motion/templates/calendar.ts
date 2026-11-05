@@ -3,6 +3,7 @@ import { brandIcon } from '../icons'
 import {
   alpha,
   appTile,
+  bookedSlot,
   card,
   check,
   fitSize,
@@ -21,7 +22,7 @@ import {
 import type { MotionTemplate } from '../types'
 
 const Params = z.object({
-  app: iconRef('googlecalendar'),
+  app: iconRef(''),
   month: text('JUN', 12),
   day: text('14', 4),
   weekday: text('Saturday', 16),
@@ -31,7 +32,13 @@ const Params = z.object({
     .max(5)
     .catch(['10:00', '11:00', '12:00'])
     .default(['10:00', '11:00', '12:00']),
-  pick: z.coerce.number().int().min(1).max(5).catch(2).default(2),
+  /** The booked time itself, e.g. "10:00" or "10am". */
+  booked: z
+    .union([z.string().max(12), z.number()])
+    .catch('10:00')
+    .default('10:00'),
+  /** Older documents: 1-based slot number. */
+  pick: z.coerce.number().int().min(1).max(5).optional().catch(undefined),
   event: text('Meeting', 48),
   badge: text('Booked', 20),
   accent: hex,
@@ -54,7 +61,7 @@ export const calendar: MotionTemplate<Params> = {
     { key: 'day', label: 'Day', kind: 'text', max: 4 },
     { key: 'weekday', label: 'Weekday', kind: 'text', max: 16 },
     { key: 'slots', label: 'Time slots', kind: 'list', max: 5, item: 'Time' },
-    { key: 'pick', label: 'Booked slot (number)', kind: 'number', min: 1, max: 5 },
+    { key: 'booked', label: 'Booked time', kind: 'text', max: 12 },
     { key: 'event', label: 'Event', kind: 'text', max: 48 },
     { key: 'badge', label: 'Badge', kind: 'text', max: 20 },
     { key: 'accent', label: 'Accent', kind: 'color' },
@@ -96,17 +103,17 @@ export const calendar: MotionTemplate<Params> = {
     ctx.fillStyle = '#6b7280'
     ctx.font = font(600, fitSize(ctx, pr.weekday, dw * 0.85, h * 0.075, 600, env.body), env.body)
     ctx.fillText(pr.weekday, x0 + dw / 2, y0 + h * 0.8)
-    appTile(env, pr.app, x0 + dw - h * 0.08, y0 + h - h * 0.08, h * 0.12)
+    if (pr.app) appTile(env, pr.app, x0 + dw - h * 0.08, y0 + h - h * 0.08, h * 0.12)
 
     // Slots: they appear, then the chosen one fills with the accent.
-    const n = pr.slots.length
-    const pick = Math.min(pr.pick, n) - 1
+    const { slots, index: pick } = bookedSlot(pr.slots, pr.pick && pr.booked === '10:00' ? pr.pick : pr.booked)
+    const n = slots.length
     const sx = x0 + dw + w * 0.05
     const sw = w - dw - w * 0.1
     const sh = Math.min(h * 0.17, (h * 0.78) / n - h * 0.03)
     const top = y0 + (h - (n * sh + (n - 1) * h * 0.035)) / 2
     const fillAt = Math.min(1.0, env.dur * 0.3)
-    pr.slots.forEach((label, i) => {
+    slots.forEach((label, i) => {
       const k = popIn(env.t, 0.25 + i * 0.1, 0.35)
       if (k <= 0) return
       const y = top + i * (sh + h * 0.035)

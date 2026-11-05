@@ -1,7 +1,7 @@
-import { type Asset, emptyProject, type Project, US } from '@frameloom/schema'
+import { type AspectKey, type Asset, emptyProject, type Project, US } from '@frameloom/schema'
 import { describe, expect, it } from 'vitest'
 import { addAsset, addText, insertAsset, setAspect } from './commands'
-import { addSticker } from './creative'
+import { addMotion, addSticker } from './creative'
 import { captionBand, fitAllOverlays, overlayBox, placeBox, safeArea, shortEdge } from './layout'
 import { findClip } from './timeline'
 import { buildCaptions } from './transcript'
@@ -20,7 +20,7 @@ const voice: Asset = {
 }
 
 /** A narrated project with captions, like the script tool makes. */
-function narrated(aspect: '9:16' | '16:9') {
+function narrated(aspect: AspectKey) {
   const p = emptyProject('p1', 'Test', aspect)
   addAsset(p, voice)
   insertAsset(p, voice.id, { at: 0 })
@@ -108,5 +108,38 @@ describe('setAspect reflow', () => {
     ]
     setAspect(p, '16:9')
     expect(c.keyframes.y?.map((k) => k.v)).toEqual([-450, 450])
+  })
+})
+
+describe('overlays shown together do not overlap', () => {
+  const clear = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+    Math.abs(a.x - b.x) * 2 >= a.w + b.w || Math.abs(a.y - b.y) * 2 >= a.h + b.h
+
+  it.each(['9:16', '16:9', '1:1'] as const)(
+    'a sticker and a graphic added on a title move clear of it (%s)',
+    (aspect) => {
+      const p = narrated(aspect)
+      const H = p.canvas.height
+      const title = addText(p, { text: 'Feel better', at: 0, y: -Math.round(H * 0.3), style: { fontSize: 86 } })
+      fitAllOverlays(p)
+      const titleAt = { ...findClip(p, title)!.clip.transform }
+      const stk = addSticker(p, 'emoji:✨', 0, { x: 0, y: -Math.round(H * 0.3) })
+      const mot = addMotion(p, 'checklist', 0, { y: -Math.round(H * 0.3) })!
+      fitAllOverlays(p)
+      const box = (id: string) => overlayBox(p, findClip(p, id)!.clip)!
+      // The title is the anchor: it does not move for them.
+      expect(findClip(p, title)!.clip.transform).toMatchObject({ x: titleAt.x, y: titleAt.y })
+      expect(clear(box(stk), box(title))).toBe(true)
+      expect(clear(box(mot), box(title))).toBe(true)
+      expect(clear(box(stk), box(mot))).toBe(true)
+    },
+  )
+
+  it('overlays at different times may share a spot', () => {
+    const p = emptyProject('p', 'x', '9:16')
+    const a = addSticker(p, 'emoji:✨', 0, { duration: US })
+    const b = addSticker(p, 'emoji:🔥', 2 * US, { duration: US })
+    fitAllOverlays(p)
+    expect(findClip(p, a)!.clip.transform.y).toBe(findClip(p, b)!.clip.transform.y)
   })
 })

@@ -4,6 +4,7 @@ import { BRAND_ICONS } from './icons'
 import { iconAssetIds } from './kit'
 import { appGrid } from './templates/app-grid'
 import { appMerge } from './templates/app-merge'
+import { backdrop } from './templates/backdrop'
 import { calendar } from './templates/calendar'
 import { chat } from './templates/chat'
 import { checklist } from './templates/checklist'
@@ -13,6 +14,9 @@ import { sheet } from './templates/sheet'
 import type { MotionTemplate } from './types'
 
 export { BRAND_ICONS, type BrandIcon, brandIcon } from './icons'
+
+import { brandIcon } from './icons'
+
 export { iconName } from './kit'
 export type { MotionEnv, MotionField, MotionTemplate } from './types'
 
@@ -30,6 +34,7 @@ export const MOTION_TEMPLATES = [
   checklist,
   notification,
   endCard,
+  backdrop,
 ] as unknown as readonly MotionTemplate[]
 
 const byId = new Map(MOTION_TEMPLATES.map((t) => [t.id, t]))
@@ -118,6 +123,42 @@ export function drawMotionClip(
   } finally {
     ctx.restore()
   }
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/**
+ * Keep a brand logo only if `text` (the request and script) names that brand; uploaded images are
+ * always kept. Returns null when a graphic loses what it needs (an app grid with no logos left).
+ * This is the rule that stops an AI from decorating any video with unrelated app logos.
+ */
+export function keepNamedLogos(template: string, params: MotionParams, text: string): MotionParams | null {
+  const t = byId.get(template)
+  if (!t) return null
+  const hay = norm(text)
+  const named = (ref: string) => {
+    if (!ref || ref.startsWith('asset:')) return true
+    const b = brandIcon(ref)
+    return !!b && (hay.includes(norm(b.title)) || hay.includes(b.slug))
+  }
+  const pr = parseMotionParams(template, params) as Record<string, unknown>
+  for (const f of t.fields) {
+    const v = pr[f.key]
+    if (f.kind === 'icon' && typeof v === 'string' && !named(v)) pr[f.key] = ''
+    if (f.kind === 'icons' && Array.isArray(v)) pr[f.key] = v.filter((x) => named(String(x)))
+    if (f.kind === 'records' && Array.isArray(v))
+      pr[f.key] = v.map((rec) => {
+        const r = { ...(rec as Record<string, unknown>) }
+        for (const sub of f.fields)
+          if (sub.kind === 'icon' && typeof r[sub.key] === 'string' && !named(r[sub.key] as string)) r[sub.key] = ''
+        return r
+      })
+  }
+  for (const key of t.requires ?? []) {
+    const v = pr[key]
+    if (!v || (Array.isArray(v) && v.length === 0)) return null
+  }
+  return pr as MotionParams
 }
 
 /**

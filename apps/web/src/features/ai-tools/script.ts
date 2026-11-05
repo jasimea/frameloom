@@ -113,6 +113,8 @@ export function buildScriptDoc(
         }
         prevMedia = clipId
       } else prevMedia = null
+      // No footage: a soft moving background in the brand colour instead of a flat empty one.
+      if (!s.media) addMotion(doc, 'backdrop', t, { duration: dur, background: true, fit: false })
       // Motion graphic for the whole scene (full-screen ones replace the title: they carry their own).
       const g = s.graphic && motionTemplate(s.graphic.template) ? s.graphic : null
       const full = !!g && isFullFrame(g)

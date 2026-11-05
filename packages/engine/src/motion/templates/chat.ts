@@ -30,7 +30,8 @@ const Message = z.object({
 })
 
 const Params = z.object({
-  app: iconRef('whatsapp'),
+  /** Messaging app logo (optional: empty shows the contact's initial). */
+  app: iconRef(''),
   contact: text('Alex', 40),
   messages: list(
     Message,
@@ -111,7 +112,19 @@ export const chat: MotionTemplate<Params> = {
     const hh = s * 0.12
     ctx.fillStyle = tint(head, -0.35)
     ctx.fillRect(x0, y0, w, hh)
-    appTile(env, pr.app, x0 + hh * 0.55, y0 + hh / 2, hh * 0.56)
+    if (pr.app) appTile(env, pr.app, x0 + hh * 0.55, y0 + hh / 2, hh * 0.56)
+    else {
+      // No app named: an avatar with the contact's initial, like any messenger.
+      ctx.fillStyle = tint(head, 0.25)
+      ctx.beginPath()
+      ctx.arc(x0 + hh * 0.55, y0 + hh / 2, hh * 0.3, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.font = font(700, hh * 0.3, env.body)
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(([...pr.contact][0] ?? '•').toUpperCase(), x0 + hh * 0.55, y0 + hh / 2 + hh * 0.02)
+    }
     ctx.fillStyle = '#ffffff'
     ctx.font = font(700, s * 0.04, env.body)
     ctx.textAlign = 'left'

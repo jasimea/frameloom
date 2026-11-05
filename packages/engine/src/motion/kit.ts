@@ -51,6 +51,46 @@ export function list<T extends z.ZodType>(item: T, def: z.infer<T>[], max: numbe
 /** Short edge of the canvas: the unit every template size derives from. */
 export const short = (p: { canvas: { width: number; height: number } }) => Math.min(p.canvas.width, p.canvas.height)
 
+// ── Clock times ──────────────────────────────────────────────────
+/** Minutes after midnight for "10:00", "10am", "10.30 pm", "14h30", "9"; null if not a time. */
+export function parseClock(s: string): number | null {
+  const m = /^\s*(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*$/i.exec(s)
+  if (!m) return null
+  let h = Number(m[1])
+  const min = Number(m[2] ?? 0)
+  const ap = m[3]?.toLowerCase()[0]
+  if (ap === 'p' && h < 12) h += 12
+  if (ap === 'a' && h === 12) h = 0
+  return h < 24 && min < 60 ? h * 60 + min : null
+}
+
+/**
+ * Which slot is booked. `booked` is the time itself ("10am" matches a "10:00" slot); a time that
+ * isn't listed is added in order. A number is a 1-based slot (older documents). Never an index the
+ * AI has to count.
+ */
+export function bookedSlot(slots: string[], booked: string | number | undefined, max = 5) {
+  if (typeof booked === 'number' && Number.isFinite(booked))
+    return { slots, index: Math.min(slots.length, Math.max(1, Math.round(booked))) - 1 }
+  const want = typeof booked === 'string' ? booked.trim() : ''
+  if (!want) return { slots, index: Math.min(1, slots.length - 1) }
+  const wm = parseClock(want)
+  const at = slots.findIndex(
+    (s) => s.trim().toLowerCase() === want.toLowerCase() || (wm !== null && parseClock(s) === wm),
+  )
+  if (at >= 0) return { slots, index: at }
+  // Not listed: insert it where it belongs in time (or at the end), keeping at most `max` slots.
+  const list = [...slots, want]
+  if (wm !== null) list.sort((a, b) => (parseClock(a) ?? 1e9) - (parseClock(b) ?? 1e9))
+  let index = list.indexOf(want)
+  while (list.length > max) {
+    const drop = index === 0 ? list.length - 1 : 0
+    list.splice(drop, 1)
+    if (drop < index) index--
+  }
+  return { slots: list, index }
+}
+
 // ── Timing ───────────────────────────────────────────────────────
 /** Progress 0→1 of a step that starts at `at` seconds and lasts `len`. */
 export const step = (t: number, at: number, len: number) => clamp01((t - at) / Math.max(1e-6, len))
@@ -61,8 +101,11 @@ export const slideIn = (t: number, at: number, len = 0.5) => easeOutCubic(step(t
 export const outro = (env: MotionEnv, len = 0.35) => 1 - step(env.t, env.dur - len, len)
 
 // ── Colour ───────────────────────────────────────────────────────
-function rgb(hexColor: string): [number, number, number] {
-  let h = hexColor.replace('#', '')
+function rgb(color: string): [number, number, number] {
+  // Accept what tint()/alpha() produce as well as hex, so contrast checks work on derived colours.
+  const fn = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color)
+  if (fn) return [Number(fn[1]), Number(fn[2]), Number(fn[3])]
+  let h = color.replace('#', '')
   if (h.length === 3 || h.length === 4)
     h = h
       .slice(0, 3)
@@ -231,7 +274,7 @@ export function iconName(ref: string) {
  * An app tile: the brand logo on its colour (rounded square like a phone icon), an uploaded image,
  * or a neutral letter tile when the brand isn't in the set.
  */
-export function appTile(env: MotionEnv, ref: string, cx: number, cy: number, size: number) {
+export function appTile(env: MotionEnv, ref: string, cx: number, cy: number, size: number, fallback = '') {
   const { ctx } = env
   const x = cx - size / 2
   const y = cy - size / 2
@@ -277,7 +320,7 @@ export function appTile(env: MotionEnv, ref: string, cx: number, cy: number, siz
     ctx.font = font(800, size * 0.5, env.heading)
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText((iconName(ref)[0] ?? '?').toUpperCase(), cx, cy + size * 0.03)
+    ctx.fillText((iconName(ref)[0] ?? fallback[0] ?? '•').toUpperCase(), cx, cy + size * 0.03)
   }
   ctx.restore()
 }

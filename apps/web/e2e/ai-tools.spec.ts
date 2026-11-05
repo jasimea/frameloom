@@ -100,7 +100,7 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
     await page.getByTestId('write-script').click()
     await expect(page.getByTestId('scene')).toHaveCount(3, { timeout: 30_000 })
     await expect(page.getByLabel('Scene 1 title')).toHaveValue('Wait for it')
-    await expect(page.getByRole('combobox', { name: 'Scene 1 graphic' })).toContainText('Apps into one')
+    await expect(page.getByRole('combobox', { name: 'Scene 1 graphic' })).toContainText('App grid')
     await expect(page.getByRole('combobox', { name: 'Scene 3 graphic' })).toContainText('No graphic')
     // Footage was matched from the library (names contain "clip" / "still").
     await expect(page.getByRole('button', { name: 'Choose media for scene 1' }).locator('img')).toBeVisible()
@@ -108,6 +108,8 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
     // Without a voice key the page says plainly that the voice will be a test tone. (Tests always use
     // the test voice; with a real key configured locally the notice is rightly absent.)
     if (!voiceKey) await expect(page.getByTestId('test-voice-notice')).toContainText('test tone, not a real voice')
+    // Scene 3 without footage gets a moving background instead of a flat colour.
+    await page.getByRole('button', { name: 'remove footage' }).nth(2).click()
     await page.getByTestId('build-video').click()
     await expect(page).toHaveURL(/\/edit\//, { timeout: 90_000 })
     await editorReady(page)
@@ -136,13 +138,24 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
 
     // Motion graphics from the script: one per scene where the model gave a known template (the
     // mock's third scene names an unknown one, which is dropped), fitted between title and captions.
-    const graphics = clipsOf(d, 'overlay').filter((c) => c.type === 'motion') as unknown as {
+    const graphics = clipsOf(d, 'overlay').filter(
+      (c) => c.type === 'motion' && (c as unknown as { template: string }).template !== 'backdrop',
+    ) as unknown as {
       template: string
       start: number
       transform: { y: number; scale: number }
     }[]
-    expect(graphics.map((g) => g.template)).toEqual(['app-merge', 'checklist'])
+    expect(graphics.map((g) => g.template)).toEqual(['app-grid', 'checklist'])
     expect(graphics[0]!.start).toBe(0)
+    // Only logos of brands the script names survive, and the model's colour is dropped.
+    const params = graphics.map((g) => (g as unknown as { params: Record<string, unknown> }).params)
+    expect(params[0]!.apps).toEqual(['notion', 'gmail'])
+    expect(params[1]!.accent).toBeUndefined()
+    const bg = d.tracks.find((t) => t.name === 'Background')
+    expect(bg?.clips.map((c) => (c as unknown as { template: string }).template)).toEqual(['backdrop'])
+    expect(d.tracks.findIndex((t) => t.name === 'Background')).toBeLessThan(
+      d.tracks.findIndex((t) => t.kind === 'overlay' && t.name !== 'Background'),
+    )
 
     // Switching 9:16 → 16:9 reflows the titles: all stay fully inside the frame.
     await page.getByRole('combobox', { name: 'Aspect ratio' }).click()

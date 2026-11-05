@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers'
-import { describeMotionCatalog, motionTemplate, parseMotionParams } from '@frameloom/engine'
+import { describeMotionCatalog, keepNamedLogos, motionTemplate, parseMotionParams } from '@frameloom/engine'
 import { type Asset, parseProject, type TranscriptWord } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestUrl } from '@tanstack/react-start/server'
@@ -151,7 +151,7 @@ export const writeScript = createServerFn({ method: 'POST' })
       system: `You write scripts for short social videos. Write a ${data.seconds}-second video as 3–8 scenes.
 Each scene: an on-screen title (max 6 words, may be empty), the narration (spoken, ~2.5 words per second of the scene), a visual (2–4 search keywords for footage) and its length in seconds. Scene lengths add up to about ${data.seconds}.
 Open with a hook; end with a clear call to action.
-Give most scenes a motion graphic that shows what the narration says (apps, chats, bookings, records, checklists, alerts), filled with the script's own details: real app names as logo slugs, the actual messages, dates, items and numbers. Vary the templates across scenes. Use an end-card for the closing call to action. Use null when nothing fits.
+Motion graphics: give a scene one only when its narration shows something a template depicts (a conversation, a booking or appointment, records being logged, a list of benefits or steps, alerts arriving, apps or tools the script names, the closing call to action). Otherwise use null: a scene without a graphic is better than a forced one. Fill params with the script's own details, copying times, dates, names and prices exactly as written. Use logo slugs only for apps or brands the request or script actually names; otherwise leave logo fields empty. Do not set "accent". Don't repeat a template in consecutive scenes.
 ${describeMotionCatalog()}
 If the request includes a brand voice, write in it.
 Return {"title":"video title","scenes":[{"title":"","narration":"","visual":"","seconds":number,"graphic":{"template":"id","params":{}} or null}]}.`,
@@ -159,6 +159,15 @@ Return {"title":"video title","scenes":[{"title":"","narration":"","visual":"","
       user: data.voice ? `${data.prompt}\n\nBrand voice: ${data.voice}` : data.prompt,
       schema: z.object({ title: z.string().max(120).default('Untitled video'), scenes: z.array(Scene).min(1).max(12) }),
     })
+    // Enforce the rules the prompt asks for, whatever the model did: logos only for brands the
+    // request or script names, colours from the brand (not the model).
+    const said = [data.prompt, r.title, ...r.scenes.flatMap((sc) => [sc.title, sc.narration])].join(' ')
+    for (const sc of r.scenes) {
+      if (!sc.graphic) continue
+      const { accent: _accent, ...params } = sc.graphic.params
+      const kept = keepNamedLogos(sc.graphic.template, params, said)
+      sc.graphic = kept ? { template: sc.graphic.template, params: kept } : null
+    }
     return r
   })
 
