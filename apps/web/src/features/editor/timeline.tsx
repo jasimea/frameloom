@@ -603,19 +603,23 @@ function ClipView(props: {
         ? clip.words.map((w) => w.text).join(' ')
         : clip.type === 'sticker'
           ? stickerLabel(clip.sticker)
-          : (asset?.name ?? 'Missing media')
+          : clip.type === 'motion'
+            ? clip.name || clip.template
+            : (asset?.name ?? 'Missing media')
   const base =
     clip.type === 'caption'
       ? 'bg-track-caption/15 border-track-caption/45 text-ai-text'
       : clip.type === 'sticker'
         ? 'bg-amber-400/15 border-amber-400/50 text-amber-100 [.light_&]:text-amber-900'
-        : clip.type === 'text'
-          ? 'bg-track-text/15 border-track-text/55 text-[#ddd6fe] [.light_&]:text-violet-800'
-          : isAudio
-            ? 'bg-track-music/10 border-track-music/45'
-            : track.kind === 'overlay'
-              ? 'bg-zinc-800 border-white/15'
-              : 'bg-zinc-800 border-white/15'
+        : clip.type === 'motion'
+          ? 'bg-sky-400/15 border-sky-400/50 text-sky-100 [.light_&]:text-sky-900'
+          : clip.type === 'text'
+            ? 'bg-track-text/15 border-track-text/55 text-[#ddd6fe] [.light_&]:text-violet-800'
+            : isAudio
+              ? 'bg-track-music/10 border-track-music/45'
+              : track.kind === 'overlay'
+                ? 'bg-zinc-800 border-white/15'
+                : 'bg-zinc-800 border-white/15'
 
   // Background filmstrip offset for trimmed clips.
   const stripStyle: React.CSSProperties | undefined =
@@ -673,7 +677,7 @@ function ClipView(props: {
       <span
         className={cn(
           'absolute top-1 left-2 max-w-[calc(100%-1rem)] truncate rounded px-1.5 font-medium',
-          clip.type === 'text' || clip.type === 'caption'
+          clip.type === 'text' || clip.type === 'caption' || clip.type === 'motion'
             ? 'top-0 left-1 flex h-full items-center bg-transparent text-[10px]'
             : 'bg-black/55 text-white',
         )}

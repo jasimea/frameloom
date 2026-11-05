@@ -1,4 +1,4 @@
-import { Blend, Captions, Clapperboard, Columns2, Music, Smile, Type, Wand2 } from 'lucide-react'
+import { Blend, Captions, Clapperboard, Columns2, Music, Shapes, Smile, Type, Wand2 } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useEditor, useUI } from './context'
@@ -10,6 +10,7 @@ const items: { key: EditorUI['panel'] | null; label: string; icon: typeof Music;
   { key: 'text', label: 'Text', icon: Type },
   { key: 'captions', label: 'Captions', icon: Captions },
   { key: 'stickers', label: 'Stickers', icon: Smile },
+  { key: 'graphics', label: 'Graphics', icon: Shapes },
   { key: 'effects', label: 'Effects', icon: Wand2 },
   { key: 'transitions', label: 'Transitions', icon: Columns2 },
   { key: 'filters', label: 'Filters', icon: Blend },

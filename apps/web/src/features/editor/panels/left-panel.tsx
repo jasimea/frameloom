@@ -3,6 +3,7 @@ import { CaptionsPanel } from './captions-panel'
 import { ClipPanel } from './clip-panel'
 import { EffectsPanel } from './effects-panel'
 import { FiltersPanel } from './filters-panel'
+import { GraphicsPanel } from './graphics-panel'
 import { MediaPanel } from './media-panel'
 import { StickersPanel } from './stickers-panel'
 import { TextPanel } from './text-panel'
@@ -17,6 +18,7 @@ export function LeftPanel() {
       {panel === 'text' && <TextPanel />}
       {panel === 'captions' && <CaptionsPanel />}
       {panel === 'stickers' && <StickersPanel />}
+      {panel === 'graphics' && <GraphicsPanel />}
       {panel === 'effects' && <EffectsPanel />}
       {panel === 'transitions' && <TransitionsPanel />}
       {panel === 'filters' && <FiltersPanel />}

@@ -92,10 +92,13 @@ export function Tile(props: {
   children?: React.ReactNode
   testId?: string
   disabled?: boolean
+  /** Accessible name when it should say more than the label (e.g. "Add Chat graphic"). */
+  ariaLabel?: string
 }) {
   return (
     <button
       type="button"
+      aria-label={props.ariaLabel}
       aria-pressed={props.active}
       disabled={props.disabled}
       data-testid={props.testId}

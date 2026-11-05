@@ -20,6 +20,7 @@ import {
   StickerFields,
   TransformFields,
 } from './clip-creative'
+import { MotionFields } from './motion-fields'
 import { Section, Slider } from './ui'
 
 type Patch = Parameters<typeof updateClip>[2]
@@ -56,7 +57,9 @@ export function ClipPanel() {
                 ? 'Caption'
                 : clip.type === 'sticker'
                   ? 'Sticker'
-                  : asset?.name}
+                  : clip.type === 'motion'
+                    ? 'Graphic'
+                    : asset?.name}
           </span>
           <span className="text-xs text-muted-foreground">
             {formatTime(clip.start, true)} – {formatTime(clip.start + clip.duration, true)}
@@ -85,6 +88,7 @@ export function ClipPanel() {
       {clip.type === 'text' && <TextFields clip={clip} preview={preview} commit={commit} />}
       {clip.type === 'caption' && <CaptionFields clip={clip} />}
       {clip.type === 'sticker' && <StickerFields clip={clip} />}
+      {clip.type === 'motion' && <MotionFields clip={clip} />}
 
       <Separator />
       {clip.type !== 'caption' && <TransformFields clip={clip} />}
@@ -234,7 +238,7 @@ export function ClipPanel() {
         </>
       )}
 
-      {(clip.type === 'text' || clip.type === 'sticker') && (
+      {(clip.type === 'text' || clip.type === 'sticker' || clip.type === 'motion') && (
         <>
           <Separator />
           <Section title="Compositing">

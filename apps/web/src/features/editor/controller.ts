@@ -61,7 +61,17 @@ export interface EditorUI {
   zoom: number
   snap: boolean
   safeZones: boolean
-  panel: 'media' | 'audio' | 'text' | 'captions' | 'stickers' | 'effects' | 'transitions' | 'filters' | 'clip'
+  panel:
+    | 'media'
+    | 'audio'
+    | 'text'
+    | 'captions'
+    | 'stickers'
+    | 'graphics'
+    | 'effects'
+    | 'transitions'
+    | 'filters'
+    | 'clip'
   view: 'timeline' | 'transcript'
   captionJob: CaptionJob
   save: SaveState
@@ -639,6 +649,14 @@ export class EditorController {
   addSticker(sticker: string, color?: string) {
     const id = this.edit('Add sticker', (d) => cmd.addSticker(d, sticker, this.ui.getState().time, { color }))
     this.select([id])
+    return id
+  }
+
+  /** Add a motion graphic from the catalog at the playhead (fitted inside the frame, off captions). */
+  addMotion(template: string, params?: Record<string, unknown>) {
+    const label = cmd.motionTemplate(template)?.label ?? 'graphic'
+    const id = this.edit(`Add ${label}`, (d) => cmd.addMotion(d, template, this.ui.getState().time, { params }))
+    if (id) this.select([id])
     return id
   }
 

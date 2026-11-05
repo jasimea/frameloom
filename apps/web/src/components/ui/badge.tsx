@@ -18,7 +18,7 @@ const badgeVariants = cva(
         ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         link: "text-primary underline-offset-4 [a&]:hover:underline",
         ai: "border-ai/30 bg-ai/10 text-ai-text",
-        success: "border-success/30 bg-success/10 text-success",
+        success: "border-success/30 bg-success/10 text-success [.light_&]:text-green-800",
         overlay: "border-transparent bg-black/65 text-white",
       },
     },
