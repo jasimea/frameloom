@@ -179,7 +179,7 @@ test('library: upload, tag, search, reuse in another project, and safe delete', 
   await page.getByRole('button', { name: 'Open clip-b.mp4' }).click()
   await expect(page.getByTestId('asset-usage')).toContainText('Library user')
   await page.getByTestId('delete-asset').click()
-  await expect(page.getByText(/Used in 1 project: Library user/)).toBeVisible()
+  await expect(page.getByText(/Used in 1 video: Library user/)).toBeVisible()
   await page.keyboard.press('Escape')
 
   // An unused one deletes

@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers'
 import { and, eq, inArray, isNotNull, lt, type SQL } from 'drizzle-orm'
 import { READ_NOTIFICATION_DAYS, TRASH_DAYS } from '@/lib/retention'
 import { createDb, schema } from './db'
+import { deleteUnusedGenerated, generatedUsedBy } from './generated.server'
 import { sweepRenders } from './renders.server'
 
 const DAY = 86_400_000
@@ -28,11 +29,14 @@ export async function purgeTrash(workspaceId?: string, now = Date.now()) {
     .from(schema.project)
     .where(and(...where))
     .limit(500)
+  const generated = await generatedUsedBy(old.map((p) => p.id))
   for (const p of old) await deletePrefix(`projects/${p.id}/`)
   for (let i = 0; i < old.length; i += CHUNK) {
     const ids = old.slice(i, i + CHUNK).map((p) => p.id)
     await db.delete(schema.project).where(inArray(schema.project.id, ids))
   }
+  // Generated files (AI voiceovers) that only these videos used.
+  await deleteUnusedGenerated({ workspaceId, candidates: generated })
   return old.length
 }
 
@@ -44,6 +48,8 @@ export async function runMaintenance(now = Date.now()) {
   const db = createDb(env.DB)
   const at = new Date(now)
   const projects = await purgeTrash(undefined, now)
+  // Generated files no video has used for TRASH_DAYS (e.g. a script-to-video run that was cancelled).
+  const generated = await deleteUnusedGenerated({ olderThan: new Date(now - TRASH_DAYS * DAY) })
   const sessions = await db
     .delete(schema.session)
     .where(lt(schema.session.expiresAt, at))
@@ -73,6 +79,7 @@ export async function runMaintenance(now = Date.now()) {
   return {
     ...renders,
     projects,
+    generated,
     sessions: sessions.length,
     verifications: verifications.length,
     invites: invites.length,

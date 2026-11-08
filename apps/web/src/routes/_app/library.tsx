@@ -1,7 +1,20 @@
 import { formatTime, newId } from '@frameloom/engine'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { FileAudio, Image as ImageIcon, Loader2, Music, Search, Trash2, Upload, Video, X } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  FileAudio,
+  Image as ImageIcon,
+  Loader2,
+  Music,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+  Video,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Page, PageHeader } from '@/components/app/page'
@@ -15,7 +28,15 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { uploadToLibrary } from '@/features/media/uploader'
 import { timeAgo } from '@/features/projects/project-card'
 import { cn } from '@/lib/utils'
-import { deleteAsset, getAssetDetail, type LibraryAsset, listLibrary, updateAsset } from '@/server/library'
+import {
+  deleteAsset,
+  deleteUnusedGeneratedFiles,
+  generatedSummary,
+  getAssetDetail,
+  type LibraryAsset,
+  listLibrary,
+  updateAsset,
+} from '@/server/library'
 
 export const Route = createFileRoute('/_app/library')({
   head: () => ({ meta: [{ title: 'Library · Frameloom' }] }),
@@ -80,11 +101,18 @@ function Library() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [drag, setDrag] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-  const filters = { kind: kind === 'all' ? undefined : kind, q: dq || undefined }
+  // "mine": what people uploaded; "generated": files the app made for a video (AI voiceovers).
+  const [view, setView] = useState<'mine' | 'generated'>('mine')
+  const filters = {
+    kind: kind === 'all' ? undefined : kind,
+    q: dq || undefined,
+    generated: view === 'generated' ? ('only' as const) : ('exclude' as const),
+  }
   const { data, isLoading } = useQuery({
     queryKey: ['library', filters],
     queryFn: () => listLibrary({ data: filters }),
   })
+  const { data: gen } = useQuery({ queryKey: ['library', 'generated-summary'], queryFn: () => generatedSummary() })
   const refresh = () => qc.invalidateQueries({ queryKey: ['library'] })
   const { uploads, upload, dismiss } = useLibraryUpload(() => void refresh())
 
@@ -92,7 +120,11 @@ function Library() {
     <Page>
       <PageHeader
         title="Library"
-        description="All media in this workspace. Use it in any video."
+        description={
+          view === 'generated'
+            ? 'Files the app made for your videos, like AI voiceovers, grouped by video. They are deleted with their video.'
+            : 'Your media in this workspace. Use it in any video.'
+        }
         actions={
           <>
             <Button onClick={() => input.current?.click()} data-testid="library-upload">
@@ -133,6 +165,22 @@ function Library() {
             </button>
           ))}
         </div>
+        {(gen?.total ?? 0) > 0 && (
+          <button
+            type="button"
+            aria-pressed={view === 'generated'}
+            onClick={() => setView(view === 'generated' ? 'mine' : 'generated')}
+            data-testid="show-generated"
+            className={cn(
+              'flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors hover:bg-accent',
+              view === 'generated' ? 'border-primary/50 bg-primary/10 text-primary-text' : 'text-muted-foreground',
+            )}
+          >
+            <Sparkles className="size-3.5" />
+            AI-generated
+            <span className="text-xs opacity-70">{gen?.total}</span>
+          </button>
+        )}
         <div className="flex-1" />
         <label className="flex h-9 w-full max-w-xs items-center gap-2 rounded-md border border-input px-3 text-muted-foreground">
           <Search className="size-4" />
@@ -188,6 +236,8 @@ function Library() {
               <Skeleton key={i} className="h-40 rounded-xl" />
             ))}
           </div>
+        ) : data?.length && view === 'generated' ? (
+          <GeneratedGroups items={data} onOpen={setOpenId} onChanged={() => void refresh()} />
         ) : data?.length ? (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" data-testid="library-grid">
             {data.map((a) => (
@@ -202,7 +252,13 @@ function Library() {
             data-testid="empty-library"
           >
             <Upload className="size-6 text-muted-foreground" />
-            <span className="font-medium">{q || kind !== 'all' ? 'Nothing matches' : 'Your library is empty'}</span>
+            <span className="font-medium">
+              {q || kind !== 'all'
+                ? 'Nothing matches'
+                : view === 'generated'
+                  ? 'No AI-generated files'
+                  : 'Your library is empty'}
+            </span>
             <span className="text-sm text-muted-foreground">
               Drop files here or click to upload. Media you import in the editor shows up here too.
             </span>
@@ -212,6 +268,118 @@ function Library() {
 
       <AssetSheet id={openId} onClose={() => setOpenId(null)} onChanged={() => void refresh()} />
     </Page>
+  )
+}
+
+/** Generated files grouped under the video that uses them; files no video uses, with a clean-up. */
+function GeneratedGroups({
+  items,
+  onOpen,
+  onChanged,
+}: {
+  items: LibraryAsset[]
+  onOpen: (id: string) => void
+  onChanged: () => void
+}) {
+  const [open, setOpen] = useState<Set<string>>(new Set())
+  const groups = new Map<string, { video: { id: string; name: string } | null; files: LibraryAsset[] }>()
+  for (const a of items) {
+    const v = a.usedIn[0] ?? null
+    const key = v?.id ?? 'unused'
+    const g = groups.get(key) ?? { video: v, files: [] }
+    g.files.push(a)
+    groups.set(key, g)
+  }
+  const list = [...groups.values()].sort((a, b) => (a.video ? 1 : 0) - (b.video ? 1 : 0))
+  const clean = useMutation({
+    mutationFn: () => deleteUnusedGeneratedFiles(),
+    onSuccess: (r) => {
+      toast.success(r.count ? `Deleted ${r.count} unused file${r.count > 1 ? 's' : ''}` : 'Nothing to delete yet')
+      onChanged()
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not delete'),
+  })
+  return (
+    <div className="flex flex-col gap-3" data-testid="generated-groups">
+      {list.map(({ video, files }) => {
+        const key = video?.id ?? 'unused'
+        const expanded = open.has(key)
+        const total = files.reduce((n, f) => n + f.duration, 0)
+        const kinds = [...new Set(files.map((f) => (f.tags.includes('voiceover') ? 'voiceover' : f.kind)))]
+        return (
+          <section key={key} className="rounded-xl border" data-testid="generated-group">
+            <div className="flex items-center gap-3 p-3">
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-label={`${expanded ? 'Hide' : 'Show'} files for ${video?.name ?? 'unused files'}`}
+                onClick={() =>
+                  setOpen((s) => {
+                    const n = new Set(s)
+                    if (n.has(key)) n.delete(key)
+                    else n.add(key)
+                    return n
+                  })
+                }
+                className="grid size-8 place-items-center rounded-md hover:bg-accent"
+              >
+                {expanded ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+              </button>
+              <div className="flex min-w-0 flex-1 flex-col">
+                {video ? (
+                  <Link
+                    to="/edit/$projectId"
+                    params={{ projectId: video.id }}
+                    className="truncate font-medium hover:underline"
+                  >
+                    {video.name}
+                  </Link>
+                ) : (
+                  <span className="font-medium">Not used by any video</span>
+                )}
+                <span className="text-xs text-muted-foreground">
+                  {files.length} {kinds.length === 1 ? `${kinds[0]}${files.length > 1 ? 's' : ''}` : 'files'}
+                  {total > 0 && ` · ${formatTime(total)}`}
+                  {!video && ' · deleted automatically after 30 days'}
+                </span>
+              </div>
+              {!video && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => clean.mutate()}
+                  disabled={clean.isPending}
+                  data-testid="delete-unused-generated"
+                >
+                  <Trash2 />
+                  Delete unused
+                </Button>
+              )}
+            </div>
+            {expanded && (
+              <ul className="flex flex-col border-t">
+                {files.map((f) => (
+                  <li key={f.id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpen(f.id)}
+                      className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm hover:bg-accent/40"
+                      aria-label={`Open ${f.name}`}
+                    >
+                      <KindIcon kind={f.kind} className="size-4 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                      {f.kind !== 'image' && (
+                        <span className="font-mono text-xs text-muted-foreground">{formatTime(f.duration)}</span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )
+      })}
+    </div>
   )
 }
 

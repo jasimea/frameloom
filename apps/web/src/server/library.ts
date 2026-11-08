@@ -1,9 +1,10 @@
 import { env } from 'cloudflare:workers'
 import type { Asset } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
-import { and, count, desc, eq, inArray, isNull, like, or } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull, like, not, or } from 'drizzle-orm'
 import { z } from 'zod'
 import { createDb, schema } from './db'
+import { deleteUnusedGenerated, generatedTag } from './generated.server'
 import { HttpError, requireActor, requireEditor } from './guard'
 
 export type LibraryAsset = Asset & {
@@ -11,6 +12,8 @@ export type LibraryAsset = Asset & {
   tags: string[]
   uses: number
   createdAt: number
+  /** Videos (not in the trash) using it: the first few, for grouping generated files. */
+  usedIn: { id: string; name: string }[]
 }
 
 function parseTags(s: string): string[] {
@@ -46,6 +49,8 @@ export const listLibrary = createServerFn({ method: 'GET' })
       .object({
         kind: z.enum(['video', 'audio', 'image']).optional(),
         q: z.string().max(120).optional(),
+        /** Files the app generated for a video (AI voiceovers): left out unless asked for. */
+        generated: z.enum(['exclude', 'only', 'all']).default('exclude'),
       })
       .optional(),
   )
@@ -54,6 +59,9 @@ export const listLibrary = createServerFn({ method: 'GET' })
     const db = createDb(env.DB)
     const where = [eq(schema.asset.workspaceId, workspaceId), eq(schema.asset.status, 'ready')]
     if (data?.kind) where.push(eq(schema.asset.kind, data.kind))
+    const gen = data?.generated ?? 'exclude'
+    if (gen === 'only') where.push(generatedTag())
+    if (gen === 'exclude') where.push(not(generatedTag()))
     const q = data?.q?.trim().toLowerCase().replace(/[%_"]/g, '')
     if (q) where.push(or(like(schema.asset.name, `%${q}%`), like(schema.asset.tags, `%"${q}%`))!)
     const rows = await db
@@ -62,10 +70,10 @@ export const listLibrary = createServerFn({ method: 'GET' })
       .where(and(...where))
       .orderBy(desc(schema.asset.createdAt))
       .limit(500)
-    const uses = new Map<string, number>()
+    const usedIn = new Map<string, { id: string; name: string }[]>()
     for (let i = 0; i < rows.length; i += 90) {
-      const counts = await db
-        .select({ assetId: schema.assetUsage.assetId, n: count() })
+      const links = await db
+        .select({ assetId: schema.assetUsage.assetId, id: schema.project.id, name: schema.project.name })
         .from(schema.assetUsage)
         .innerJoin(schema.project, eq(schema.project.id, schema.assetUsage.projectId))
         .where(
@@ -77,14 +85,14 @@ export const listLibrary = createServerFn({ method: 'GET' })
             isNull(schema.project.deletedAt),
           ),
         )
-        .groupBy(schema.assetUsage.assetId)
-      for (const c of counts) uses.set(c.assetId, c.n)
+      for (const l of links) usedIn.set(l.assetId, [...(usedIn.get(l.assetId) ?? []), { id: l.id, name: l.name }])
     }
     return rows.map((r) => ({
       ...toAsset(r),
       thumbnail: r.thumbnail,
       tags: parseTags(r.tags),
-      uses: uses.get(r.id) ?? 0,
+      uses: usedIn.get(r.id)?.length ?? 0,
+      usedIn: (usedIn.get(r.id) ?? []).slice(0, 5),
       createdAt: r.createdAt.getTime(),
     }))
   })
@@ -166,7 +174,7 @@ export const deleteAsset = createServerFn({ method: 'POST' })
     if (projects.length)
       throw new HttpError(
         409,
-        `Used in ${projects.length} project${projects.length > 1 ? 's' : ''}: ${projects
+        `Used in ${projects.length} video${projects.length > 1 ? 's' : ''}: ${projects
           .slice(0, 3)
           .map((p) => p.name)
           .join(', ')}. Remove it from them first.`,
@@ -192,3 +200,21 @@ export const getLibraryAssets = createServerFn({ method: 'GET' })
       )
     return rows.map((r) => ({ ...toAsset(r), thumbnail: r.thumbnail }))
   })
+
+/** How many generated files (AI voiceovers) the workspace has, and how many no video uses. */
+export const generatedSummary = createServerFn({ method: 'GET' }).handler(async () => {
+  const { workspaceId } = await requireActor()
+  const db = createDb(env.DB)
+  const rows = await db
+    .select({ id: schema.asset.id })
+    .from(schema.asset)
+    .where(and(eq(schema.asset.workspaceId, workspaceId), eq(schema.asset.status, 'ready'), generatedTag()))
+  return { total: rows.length }
+})
+
+/** Delete generated files (AI voiceovers) that no video uses, including videos in the trash. */
+export const deleteUnusedGeneratedFiles = createServerFn({ method: 'POST' }).handler(async () => {
+  const { workspaceId } = await requireEditor()
+  // Not the last hour's: a script-to-video run may still be putting them into its new video.
+  return { count: await deleteUnusedGenerated({ workspaceId, olderThan: new Date(Date.now() - 3_600_000) }) }
+})

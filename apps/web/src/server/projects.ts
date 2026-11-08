@@ -5,6 +5,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, isNull, like, ne } from 
 import { z } from 'zod'
 import { type ProjectAccess, projectAccess, sharedProjectIds, syncAssetUsage } from './access.server'
 import { createDb, schema } from './db'
+import { deleteUnusedGenerated, generatedUsedBy } from './generated.server'
 import { HttpError, requireActor, requireEditor } from './guard'
 import { purgeTrash } from './maintenance.server'
 import { deliverWebhooks, notify } from './notify.server'
@@ -245,14 +246,17 @@ export const restoreProjects = createServerFn({ method: 'POST' })
     return { count: data.ids.length }
   })
 
-/** Delete trashed projects for good (documents included). */
+/** Delete trashed videos for good (documents included, and generated files only they used). */
 export const purgeProjects = createServerFn({ method: 'POST' })
   .validator(z.object({ ids }))
   .handler(async ({ data }) => {
     const { workspaceId } = await requireEditor()
     await ownProjects(workspaceId, data.ids, { trashed: true })
+    // Their generated files (AI voiceovers) go too, unless another video still uses them.
+    const generated = await generatedUsedBy(data.ids)
     await env.MEDIA.delete(data.ids.map(docKey))
     await createDb(env.DB).delete(schema.project).where(inArray(schema.project.id, data.ids))
+    await deleteUnusedGenerated({ workspaceId, candidates: generated })
     return { count: data.ids.length }
   })
 

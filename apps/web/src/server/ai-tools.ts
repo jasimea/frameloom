@@ -14,6 +14,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { getRequestUrl } from '@tanstack/react-start/server'
 import { and, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
+import { GENERATED_TAG } from '@/lib/media'
 import { mockAllowed } from './ai.server'
 import { createDb, schema } from './db'
 import { HttpError, requireActor, requireEditor } from './guard'
@@ -470,7 +471,7 @@ export const synthesizeSpeech = createServerFn({ method: 'POST' })
         hasVideo: false,
         r2Key,
         status: 'ready',
-        tags: JSON.stringify(['voiceover', 'ai']),
+        tags: JSON.stringify(['voiceover', GENERATED_TAG]),
       })
     return {
       id,
