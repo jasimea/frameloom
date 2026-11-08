@@ -347,6 +347,11 @@ export class EditorController {
     })
   }
 
+  /** Re-place one overlay that the layout check flagged (one undo step). */
+  fixLayout(clipId: string) {
+    this.history.apply('Fix layout', (d) => cmd.fixLayout(d, clipId))
+  }
+
   selectedClip() {
     const id = this.ui.getState().selection[0]
     return id ? findClip(this.doc, id) : null

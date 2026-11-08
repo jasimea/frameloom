@@ -19,6 +19,7 @@ Set `vars.APP_URL` in `wrangler.jsonc` to the public URL (for example `https://a
 |---|---|---|
 | `BETTER_AUTH_SECRET` | sessions (`openssl rand -hex 32`) | **required** |
 | `OPENROUTER_API_KEY`, or `AI_BASE_URL` + `AI_API_KEY` + `AI_MODEL` | assistant and AI tools | AI shows "not configured" |
+| `VISION_BASE_URL` + `VISION_MODEL` (+ optional `VISION_API_KEY`) | Export → "Look": a vision model double-checks key frames. Any OpenAI-compatible endpoint that takes images; free and local with Ollama (`ollama pull qwen2.5vl:3b`, `VISION_BASE_URL=http://localhost:11434/v1`). A deployed Worker can't reach `localhost`, so production needs a hosted endpoint. The geometry layout check in the export dialog needs nothing | "Look" is hidden; the layout check still runs |
 | `ELEVENLABS_API_KEY` | AI voiceover and dubbing (Text to Speech permission); cloud transcription (Speech to Text permission). Optional `ELEVENLABS_STT_USD_PER_HOUR` meters transcription cost against the AI budget | AI voice unavailable; captions transcribe on the device |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google" | email + password only |
 | `RESEND_API_KEY`, `EMAIL_FROM` | email confirmation, password reset, invite and notification emails | **effectively required**: people can't confirm their email, so they can't receive shares or accept invites, and can't reset a forgotten password |

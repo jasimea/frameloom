@@ -1,6 +1,8 @@
 import type { Clip, MotionClip, Project } from '@frameloom/schema'
 import { faceBoxes } from './faces'
-import { isFullFrame, motionSize } from './motion'
+import { keyedTransform } from './looks'
+import { isFullFrame, motionSize, motionTemplate } from './motion'
+import { clipEnd, findClip } from './timeline'
 
 /**
  * Where overlays may go. Positions are project pixels from the canvas centre (as in `Transform`).
@@ -270,4 +272,145 @@ export function fitAllOverlays(p: Project) {
   for (const type of ['text', 'motion', 'sticker'] as const)
     for (const t of p.tracks)
       for (const c of t.clips) if (c.type === type && !c.keyframes.x?.length && !c.keyframes.y?.length) fitOverlay(p, c)
+}
+
+// ── Layout check ──────────────────────────────────────────────────
+export type LayoutIssueKind = 'offscreen' | 'face' | 'overlap' | 'captions'
+
+export interface LayoutIssue {
+  clipId: string
+  kind: LayoutIssueKind
+  /** When to look (µs): the moment the problem is visible. */
+  t: number
+  message: string
+}
+
+const area = (b: Box) => Math.max(0, b.w) * Math.max(0, b.h)
+function intersect(a: Box, b: Box): Box {
+  const l = Math.max(a.x - a.w / 2, b.x - b.w / 2)
+  const r = Math.min(a.x + a.w / 2, b.x + b.w / 2)
+  const t = Math.max(a.y - a.h / 2, b.y - b.h / 2)
+  const d = Math.min(a.y + a.h / 2, b.y + b.h / 2)
+  return { x: (l + r) / 2, y: (t + d) / 2, w: Math.max(0, r - l), h: Math.max(0, d - t) }
+}
+
+function overlayName(c: Clip): string {
+  if (c.type === 'text') {
+    const s = c.text.replace(/\s+/g, ' ').trim()
+    return `The title “${s.length > 32 ? `${s.slice(0, 31)}…` : s}”`
+  }
+  if (c.type === 'motion') return `The ${(motionTemplate(c.template)?.label ?? 'graphic').toLowerCase()} graphic`
+  return 'A sticker'
+}
+
+/** Where an overlay sits at time t, following its keyframes (null for full-frame graphics and non-overlays). */
+function boxAt(p: Project, c: Clip, t: number): Box | null {
+  const tf = keyedTransform(c.transform, c.keyframes, Math.max(0, Math.min(c.duration, t - c.start)))
+  // Full-frame graphics (end cards) fill the canvas at their position and scale.
+  if (c.type === 'motion' && isFullFrame(c))
+    return { x: tf.x, y: tf.y, w: p.canvas.width * tf.scale, h: p.canvas.height * tf.scale }
+  return overlayBox(p, { ...c, transform: tf } as Clip)
+}
+
+/** The moment an overlay has finished coming in (entrance animations are over by then). */
+export const settledAt = (c: Pick<Clip, 'start' | 'duration'>) => c.start + Math.min(c.duration * 0.6, 1_500_000)
+
+/**
+ * Layout mistakes visible on the timeline, worked out from the geometry (exact and instant, no AI):
+ * titles, graphics and stickers that run off the frame, cover a face, overlap each other or sit on
+ * the captions. Each overlay is checked once it has settled and halfway through (keyframes can move it).
+ */
+export function layoutIssues(p: Project): LayoutIssue[] {
+  const W2 = p.canvas.width / 2
+  const H2 = p.canvas.height / 2
+  const frame: Box = { x: 0, y: 0, w: p.canvas.width, h: p.canvas.height }
+  const overlays: Clip[] = []
+  for (const tr of p.tracks)
+    if (!tr.hidden && (tr.kind === 'overlay' || tr.kind === 'text'))
+      for (const c of tr.clips) if (c.type === 'text' || c.type === 'sticker' || c.type === 'motion') overlays.push(c)
+  const captions = p.tracks.filter((tr) => !tr.hidden && tr.kind === 'caption').flatMap((tr) => tr.clips)
+  const band = captionBand(p)
+  const out: LayoutIssue[] = []
+  const seen = new Set<string>()
+  const add = (c: Clip, kind: LayoutIssueKind, t: number, message: string, other = '') => {
+    const key = `${c.id}:${kind}:${other}`
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push({ clipId: c.id, kind, t: Math.round(t), message })
+  }
+
+  for (const c of overlays) {
+    for (const t of [settledAt(c), c.start + c.duration / 2]) {
+      const b = boxAt(p, c, t)
+      if (!b || area(b) <= 0) continue
+      const name = overlayName(c)
+
+      // Off the frame: say which edges and how much is missing.
+      const hidden = 1 - area(intersect(b, frame)) / area(b)
+      if (hidden > 0.03) {
+        const edges = [
+          b.x - b.w / 2 < -W2 && 'left',
+          b.x + b.w / 2 > W2 && 'right',
+          b.y - b.h / 2 < -H2 && 'top',
+          b.y + b.h / 2 > H2 && 'bottom',
+        ].filter(Boolean) as string[]
+        add(
+          c,
+          'offscreen',
+          t,
+          hidden > 0.9
+            ? `${name} is off-screen (${Math.round(hidden * 100)}% of it is outside the frame).`
+            : `${name} is cut off at the ${edges.join(' and ')} edge (${Math.round(hidden * 100)}% hidden).`,
+        )
+      }
+
+      // A full-frame graphic covers everything by design: only check that it is on screen.
+      if (c.type === 'motion' && isFullFrame(c)) continue
+
+      // On a face in the footage underneath.
+      for (const f of faceBoxes(p, t, t + 1)) {
+        if (area(intersect(b, f)) > 0.15 * Math.min(area(b), area(f))) add(c, 'face', t, `${name} covers a face.`)
+      }
+
+      // On the captions, while a caption is showing.
+      if (band && captions.some((k) => t >= k.start && t < clipEnd(k))) {
+        const over = Math.min(b.y + b.h / 2, band.bottom) - Math.max(b.y - b.h / 2, band.top)
+        if (over > 0.15 * Math.min(b.h, band.bottom - band.top)) add(c, 'captions', t, `${name} sits on the captions.`)
+      }
+
+      // On another overlay shown at the same time (reported once per pair).
+      for (const o of overlays) {
+        if (o.id <= c.id || t < o.start || t >= clipEnd(o)) continue
+        if (o.type === 'motion' && isFullFrame(o)) continue
+        const ob = boxAt(p, o, t)
+        if (!ob || area(ob) <= 0) continue
+        if (area(intersect(b, ob)) > 0.1 * Math.min(area(b), area(ob)))
+          add(
+            c,
+            'overlap',
+            t,
+            `${name} overlaps ${overlayName(o).replace(/^The /, 'the ').replace(/^A /, 'a ')}.`,
+            o.id,
+          )
+      }
+    }
+  }
+  return out.sort((a, b) => a.t - b.t)
+}
+
+/**
+ * Fix what `layoutIssues` found on one overlay: full-frame graphics go back to filling the frame,
+ * everything else is re-placed inside the frame, off the captions and clear of faces and overlays.
+ */
+export function fixLayout(p: Project, id: string): boolean {
+  const c = findClip(p, id)?.clip
+  if (!c || (c.type !== 'text' && c.type !== 'sticker' && c.type !== 'motion')) return false
+  if (c.type === 'motion' && isFullFrame(c)) {
+    c.transform.x = 0
+    c.transform.y = 0
+    c.transform.scale = Math.max(1, c.transform.scale)
+    return true
+  }
+  fitOverlay(p, c)
+  return true
 }

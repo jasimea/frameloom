@@ -113,5 +113,6 @@ export function aiServices() {
     llm: availableModels().length > 0 || mockAllowed(),
     tts: !!env.ELEVENLABS_API_KEY || mockAllowed(),
     ttsProvider: env.ELEVENLABS_API_KEY ? 'elevenlabs' : mockAllowed() ? 'test' : null,
+    vision: (!!env.VISION_BASE_URL && !!env.VISION_MODEL) || mockAllowed(),
   }
 }

@@ -47,6 +47,7 @@ import { Route as AppSettingsStorageRouteImport } from './routes/_app/settings/s
 import { Route as AppSettingsUsageRouteImport } from './routes/_app/settings/usage'
 import { Route as AppSettingsWorkspaceRouteImport } from './routes/_app/settings/workspace'
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
+import { Route as ApiAiFrameCheckRouteImport } from './routes/api/ai/frame-check'
 import { Route as ApiAiTranscribeRouteImport } from './routes/api/ai/transcribe'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiDevMaintenanceRouteImport } from './routes/api/dev/maintenance'
@@ -251,6 +252,11 @@ const ApiAiChatRoute = ApiAiChatRouteImport.update({
   path: '/api/ai/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAiFrameCheckRoute = ApiAiFrameCheckRouteImport.update({
+  id: '/api/ai/frame-check',
+  path: '/api/ai/frame-check',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAiTranscribeRoute = ApiAiTranscribeRouteImport.update({
   id: '/api/ai/transcribe',
   path: '/api/ai/transcribe',
@@ -355,6 +361,7 @@ export interface FileRoutesByFullPath {
   '/settings/usage': typeof AppSettingsUsageRoute
   '/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
+  '/api/ai/frame-check': typeof ApiAiFrameCheckRoute
   '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
@@ -406,6 +413,7 @@ export interface FileRoutesByTo {
   '/settings/usage': typeof AppSettingsUsageRoute
   '/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
+  '/api/ai/frame-check': typeof ApiAiFrameCheckRoute
   '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
@@ -460,6 +468,7 @@ export interface FileRoutesById {
   '/_app/settings/usage': typeof AppSettingsUsageRoute
   '/_app/settings/workspace': typeof AppSettingsWorkspaceRoute
   '/api/ai/chat': typeof ApiAiChatRoute
+  '/api/ai/frame-check': typeof ApiAiFrameCheckRoute
   '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/dev/maintenance': typeof ApiDevMaintenanceRoute
@@ -514,6 +523,7 @@ export interface FileRouteTypes {
     | '/settings/usage'
     | '/settings/workspace'
     | '/api/ai/chat'
+    | '/api/ai/frame-check'
     | '/api/ai/transcribe'
     | '/api/auth/$'
     | '/api/dev/maintenance'
@@ -565,6 +575,7 @@ export interface FileRouteTypes {
     | '/settings/usage'
     | '/settings/workspace'
     | '/api/ai/chat'
+    | '/api/ai/frame-check'
     | '/api/ai/transcribe'
     | '/api/auth/$'
     | '/api/dev/maintenance'
@@ -618,6 +629,7 @@ export interface FileRouteTypes {
     | '/_app/settings/usage'
     | '/_app/settings/workspace'
     | '/api/ai/chat'
+    | '/api/ai/frame-check'
     | '/api/ai/transcribe'
     | '/api/auth/$'
     | '/api/dev/maintenance'
@@ -649,6 +661,7 @@ export interface RootRouteChildren {
   RenderIdRoute: typeof RenderIdRoute
   ReviewTokenRoute: typeof ReviewTokenRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
+  ApiAiFrameCheckRoute: typeof ApiAiFrameCheckRoute
   ApiAiTranscribeRoute: typeof ApiAiTranscribeRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiDevMaintenanceRoute: typeof ApiDevMaintenanceRoute
@@ -931,6 +944,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ai/frame-check': {
+      id: '/api/ai/frame-check'
+      path: '/api/ai/frame-check'
+      fullPath: '/api/ai/frame-check'
+      preLoaderRoute: typeof ApiAiFrameCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/ai/transcribe': {
       id: '/api/ai/transcribe'
       path: '/api/ai/transcribe'
@@ -1118,6 +1138,7 @@ const rootRouteChildren: RootRouteChildren = {
   RenderIdRoute: RenderIdRoute,
   ReviewTokenRoute: ReviewTokenRoute,
   ApiAiChatRoute: ApiAiChatRoute,
+  ApiAiFrameCheckRoute: ApiAiFrameCheckRoute,
   ApiAiTranscribeRoute: ApiAiTranscribeRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiDevMaintenanceRoute: ApiDevMaintenanceRoute,

@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest'
 import { addAsset, addText, insertAsset, setAspect } from './commands'
 import { addMotion, addSticker } from './creative'
 import { faceBoxes } from './faces'
-import { captionBand, fitAllOverlays, overlayBox, placeBox, safeArea, shortEdge } from './layout'
+import {
+  captionBand,
+  fitAllOverlays,
+  fixLayout,
+  layoutIssues,
+  overlayBox,
+  placeBox,
+  safeArea,
+  shortEdge,
+} from './layout'
 import { findClip } from './timeline'
 import { buildCaptions } from './transcript'
 
@@ -145,28 +154,30 @@ describe('overlays shown together do not overlap', () => {
   })
 })
 
+/** A 16:9 camera clip filling the frame, with a face in the upper middle. */
+function talkingHead(aspect: AspectKey) {
+  const p = narrated(aspect)
+  addAsset(p, {
+    id: 'ast_cam',
+    kind: 'video',
+    name: 'cam.mov',
+    mime: 'video/mp4',
+    size: 1,
+    duration: 6 * US,
+    width: 1920,
+    height: 1080,
+    hasAudio: true,
+    hasVideo: true,
+  })
+  const id = insertAsset(p, 'ast_cam', { at: 0 })
+  const c = findClip(p, id)!.clip
+  if (c.type === 'media') c.fill = true
+  // A face in the upper middle of the frame, a little to the left, across the clip.
+  p.faces.ast_cam = [0, 2, 4].map((s) => [s * US, 0.42, 0.12, 0.16, 0.4] as [number, number, number, number, number])
+  return p
+}
+
 describe('overlays keep off faces', () => {
-  function talkingHead(aspect: AspectKey) {
-    const p = narrated(aspect)
-    addAsset(p, {
-      id: 'ast_cam',
-      kind: 'video',
-      name: 'cam.mov',
-      mime: 'video/mp4',
-      size: 1,
-      duration: 6 * US,
-      width: 1920,
-      height: 1080,
-      hasAudio: true,
-      hasVideo: true,
-    })
-    const id = insertAsset(p, 'ast_cam', { at: 0 })
-    const c = findClip(p, id)!.clip
-    if (c.type === 'media') c.fill = true
-    // A face in the upper middle of the frame, a little to the left, across the clip.
-    p.faces.ast_cam = [0, 2, 4].map((s) => [s * US, 0.42, 0.12, 0.16, 0.4] as [number, number, number, number, number])
-    return p
-  }
   const apart = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
     Math.abs(a.x - b.x) * 2 >= a.w + b.w || Math.abs(a.y - b.y) * 2 >= a.h + b.h
 
@@ -191,5 +202,83 @@ describe('overlays keep off faces', () => {
     const after = faceBoxes(p, 0, US)[0]!
     expect(after.w).toBeGreaterThan(before.w)
     expect(after.x).not.toBe(before.x)
+  })
+})
+
+describe('layoutIssues', () => {
+  it('reports nothing for a project laid out by fitAllOverlays', () => {
+    for (const aspect of ['9:16', '16:9', '1:1'] as const) {
+      const p = talkingHead(aspect)
+      addMotion(p, 'checklist', 0, { duration: 3 * US })
+      addText(p, { text: 'Six apps', at: 0, duration: 3 * US })
+      addMotion(p, 'end-card', 3 * US, { duration: 2 * US })
+      fitAllOverlays(p)
+      expect(layoutIssues(p)).toEqual([])
+    }
+  })
+
+  it('finds a graphic off the edge, on a face, on another overlay and on the captions', () => {
+    const p = talkingHead('9:16')
+    const [face] = faceBoxes(p, 0, 3 * US)
+    const W = p.canvas.width
+    const off = addMotion(p, 'checklist', 0, { duration: 3 * US, x: W / 2, y: 0, fit: false })!
+    const onFace = addSticker(p, 'emoji:✨', 0, { duration: 3 * US })
+    Object.assign(findClip(p, onFace)!.clip.transform, { x: face!.x, y: face!.y })
+    const band = captionBand(p)!
+    const onCaptions = addText(p, { text: 'Hello there', at: 0, duration: 3 * US })
+    const t = findClip(p, onCaptions)!.clip
+    t.transform.y = (band.top + band.bottom) / 2
+    const issues = layoutIssues(p)
+    const of = (id: string, kind: string) => issues.find((i) => i.clipId === id && i.kind === kind)
+    expect(of(off, 'offscreen')?.message).toMatch(/cut off at the right edge \(\d+% hidden\)/)
+    expect(of(onFace, 'face')).toBeDefined()
+    expect(of(onCaptions, 'captions')).toBeDefined()
+    // Every issue points at a time when the clip is on screen.
+    for (const i of issues) {
+      const c = findClip(p, i.clipId)!.clip
+      expect(i.t).toBeGreaterThanOrEqual(c.start)
+      expect(i.t).toBeLessThan(c.start + c.duration)
+    }
+  })
+
+  it('reports overlapping overlays once per pair', () => {
+    const p = narrated('16:9')
+    const a = addMotion(p, 'checklist', 0, { duration: 3 * US, x: 0, y: -100, fit: false })!
+    const b = addMotion(p, 'calendar', 0, { duration: 3 * US, x: 40, y: -80, fit: false })!
+    const pairs = layoutIssues(p).filter((i) => i.kind === 'overlap')
+    expect(pairs).toHaveLength(1)
+    expect([a, b]).toContain(pairs[0]!.clipId)
+  })
+
+  it('finds a full-frame end card pushed off screen, and follows keyframes', () => {
+    const p = narrated('9:16')
+    const end = addMotion(p, 'end-card', 0, { duration: 3 * US, fit: false })!
+    const c = findClip(p, end)!.clip
+    c.transform.x = -0.95 * p.canvas.width
+    expect(layoutIssues(p).find((i) => i.clipId === end)?.message).toMatch(/off-screen/)
+    c.transform.x = 0
+    expect(layoutIssues(p)).toEqual([])
+    // Keyframed to slide off by the middle of the clip.
+    c.keyframes = {
+      x: [
+        { t: 0, v: 0 },
+        { t: 1_400_000, v: p.canvas.width },
+      ],
+    } as typeof c.keyframes
+    expect(layoutIssues(p).some((i) => i.clipId === end && i.kind === 'offscreen')).toBe(true)
+  })
+})
+
+describe('fixLayout', () => {
+  it('clears every issue it is pointed at', () => {
+    const p = talkingHead('9:16')
+    const [face] = faceBoxes(p, 0, 3 * US)
+    addMotion(p, 'checklist', 0, { duration: 3 * US, x: p.canvas.width / 2, y: face!.y, fit: false })
+    const end = addMotion(p, 'end-card', 3 * US, { duration: 2 * US, fit: false })!
+    findClip(p, end)!.clip.transform.x = -0.9 * p.canvas.width
+    const before = layoutIssues(p)
+    expect(before.length).toBeGreaterThanOrEqual(2)
+    for (const id of new Set(before.map((i) => i.clipId))) expect(fixLayout(p, id)).toBe(true)
+    expect(layoutIssues(p)).toEqual([])
   })
 })

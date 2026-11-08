@@ -1,4 +1,4 @@
-import { projectDuration, subtitleCues, toSubtitles } from '@frameloom/engine'
+import { layoutIssues, projectDuration, subtitleCues, toSubtitles } from '@frameloom/engine'
 import {
   ExportCancelled,
   type ExportFormat,
@@ -7,10 +7,21 @@ import {
   GIF_MAX_FPS,
   GIF_MAX_SHORT_EDGE,
 } from '@frameloom/engine/browser'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useRouteContext } from '@tanstack/react-router'
-import { CheckCircle2, Cloud, Copy, Download, FileText, Laptop, Loader2, Sparkles, XCircle } from 'lucide-react'
-import { useRef, useState } from 'react'
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cloud,
+  Copy,
+  Download,
+  FileText,
+  Laptop,
+  Loader2,
+  Sparkles,
+  XCircle,
+} from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,12 +38,14 @@ import { Progress } from '@/components/ui/progress'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { type FrameCheckResult, runFrameCheck } from '@/features/ai-tools/frame-check'
 import { formatSize, RENDERS_KEY, renderFileUrl, useCancelRender, useCloudRenders } from '@/features/jobs/cloud-renders'
 import { visionProcessors } from '@/features/vision/vision'
 import { copyText } from '@/lib/clipboard'
 import { planOf } from '@/lib/plans'
 import { MAX_RENDER_MINUTES, type RenderOptions, type RenderSummary } from '@/lib/render'
 import { cn } from '@/lib/utils'
+import { aiCapabilities } from '@/server/ai-tools'
 import { startCloudRender } from '@/server/renders'
 import { useDoc, useEditor } from './context'
 
@@ -217,6 +230,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
           </div>
         ) : (
           <div className="flex flex-col gap-5">
+            <LayoutCheck onShow={() => close(false)} />
             <div className="grid gap-2">
               <span className="text-sm font-medium">Render on</span>
               <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Render on">
@@ -604,6 +618,130 @@ function PostText() {
             {copied ? 'Copied' : 'Copy'}
           </Button>
         </>
+      )}
+    </div>
+  )
+}
+
+const clock = (us: number) => {
+  const s = Math.floor(us / 1e6)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/**
+ * Layout check before exporting: titles and graphics that run off the frame, cover a face, overlap or
+ * sit on the captions (exact, from the timeline). Optionally a vision model looks at the frames too.
+ */
+function LayoutCheck({ onShow }: { onShow: () => void }) {
+  const ed = useEditor()
+  const { doc } = useDoc()
+  const issues = useMemo(() => layoutIssues(doc), [doc])
+  const { data: caps } = useQuery({ queryKey: ['ai-caps'], queryFn: () => aiCapabilities() })
+  const [vision, setVision] = useState<
+    { kind: 'idle' } | { kind: 'running'; done: number; total: number } | { kind: 'done'; results: FrameCheckResult[] }
+  >({ kind: 'idle' })
+  const [more, setMore] = useState(false)
+  const abort = useRef<AbortController | null>(null)
+  useEffect(() => () => abort.current?.abort(), [])
+
+  async function askVision() {
+    abort.current = new AbortController()
+    setVision({ kind: 'running', done: 0, total: 0 })
+    try {
+      const { aiMock } = await import('@/features/ai-tools/common')
+      const results = await runFrameCheck(doc, ed.frames, {
+        mock: aiMock(),
+        signal: abort.current.signal,
+        onProgress: (done, total) => setVision({ kind: 'running', done, total }),
+      })
+      setVision({ kind: 'done', results })
+    } catch (e) {
+      setVision({ kind: 'idle' })
+      if (!abort.current?.signal.aborted) toast.error(e instanceof Error ? e.message : 'Could not check the frames')
+    }
+  }
+  const show = (t: number, clipId?: string) => {
+    ed.seek(t)
+    if (clipId) ed.select([clipId])
+    onShow()
+  }
+
+  if (projectDuration(doc) <= 0) return null
+  const shown = more ? issues : issues.slice(0, 3)
+  const seen = vision.kind === 'done' ? vision.results.filter((r) => r.problems.length) : []
+  return (
+    <div className="flex flex-col gap-2 rounded-md border p-3" data-testid="layout-check">
+      {issues.length ? (
+        <>
+          <p className="flex items-center gap-2 text-sm font-medium">
+            <AlertTriangle className="size-4 text-amber-500" />
+            {issues.length === 1 ? '1 layout problem' : `${issues.length} layout problems`}
+          </p>
+          <ul className="flex flex-col gap-1.5" data-testid="layout-issues">
+            {shown.map((i) => (
+              <li key={`${i.clipId}:${i.kind}:${i.t}`} className="flex items-center gap-2 text-sm">
+                <span className="w-9 shrink-0 text-xs text-muted-foreground tabular-nums">{clock(i.t)}</span>
+                <span className="flex-1">{i.message}</span>
+                <Button variant="ghost" size="sm" onClick={() => show(i.t, i.clipId)}>
+                  Show
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => ed.fixLayout(i.clipId)}>
+                  Fix
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {issues.length > 3 && (
+            <Button variant="link" size="sm" className="self-start px-0" onClick={() => setMore(!more)}>
+              {more ? 'Show fewer' : `Show all ${issues.length}`}
+            </Button>
+          )}
+        </>
+      ) : (
+        <p className="flex items-center gap-2 text-sm" data-testid="layout-clear">
+          <CheckCircle2 className="size-4 text-success" />
+          Layout looks good: nothing is cut off, on a face, or on the captions.
+        </p>
+      )}
+
+      {caps?.vision && (
+        <div className="flex flex-col gap-1.5 border-t pt-2" data-testid="frame-check">
+          <div className="flex items-center gap-2">
+            <span className="flex-1 text-xs text-muted-foreground">
+              {vision.kind === 'running'
+                ? vision.total
+                  ? `Vision model: checking frame ${Math.min(vision.done + 1, vision.total)} of ${vision.total}…`
+                  : 'Vision model: preparing…'
+                : vision.kind === 'done'
+                  ? seen.length
+                    ? 'Vision model (can be wrong, so check before changing anything):'
+                    : `Vision model found nothing in ${vision.results.length} frames.`
+                  : 'Ask the vision model to look at the frames too (slow on a laptop, and it can be wrong).'}
+            </span>
+            {vision.kind === 'running' ? (
+              <Button variant="outline" size="sm" onClick={() => abort.current?.abort()}>
+                Stop
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" onClick={askVision} data-testid="check-frames">
+                {vision.kind === 'done' ? 'Again' : 'Look'}
+              </Button>
+            )}
+          </div>
+          {seen.map((r) => (
+            <div key={r.t} className="flex items-start gap-2 text-sm">
+              <span className="w-9 shrink-0 pt-0.5 text-xs text-muted-foreground tabular-nums">{clock(r.t)}</span>
+              <div className="flex-1">
+                {r.problems.map((p) => (
+                  <p key={p}>{p}</p>
+                ))}
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => show(r.t)}>
+                Show
+              </Button>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   )

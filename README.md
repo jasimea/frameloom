@@ -31,6 +31,8 @@ cp apps/web/.dev.vars.example apps/web/.dev.vars   # set BETTER_AUTH_SECRET and 
                                                    # OPENROUTER_API_KEY, or AI_BASE_URL + AI_API_KEY + AI_MODEL
                                                    # for any OpenAI-compatible server
                                                    # optional: ELEVENLABS_API_KEY for AI voiceover / dubbing
+                                                   # optional: VISION_BASE_URL + VISION_MODEL (e.g. local Ollama
+                                                   #   qwen2.5vl:3b) for the export frame check
                                                    # ALLOW_AI_MOCK=1 enables the keyless test model (never in production)
 pnpm --filter web db:migrate:local                 # create the local D1 database
 pnpm dev                                           # http://localhost:3000
