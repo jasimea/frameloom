@@ -131,11 +131,20 @@ export class EditorController {
   readonly access: 'edit' | 'view'
   /** Opened through a share (not a member of the project's workspace). */
   readonly shared: boolean
+  /** The project the video belongs to (for the breadcrumb). */
+  readonly folder: { id: string; name: string } | null
 
-  constructor(doc: Project, serverRevision: number, opts: { access?: 'edit' | 'view'; shared?: boolean } = {}) {
+  constructor(
+    doc: Project,
+    serverRevision: number,
+    opts: { access?: 'edit' | 'view'; shared?: boolean; folder?: { id: string; name: string } | null } = {},
+  ) {
     this.access = opts.access ?? 'edit'
     this.shared = !!opts.shared
+    this.folder = opts.folder ?? null
     this.history = new History(doc)
+    // The brand's logo watermark follows the video's length on every edit.
+    this.history.normalize = (d, before) => void cmd.syncBrandWatermark(d as Project, before)
     this.revision = serverRevision
     this.savedRevision = this.history.revision
     this.frames = new FrameStore(this.resolve, { maxSize: 1280, processors: visionProcessors })

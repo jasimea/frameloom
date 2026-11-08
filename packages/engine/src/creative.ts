@@ -519,6 +519,7 @@ export function applyBrand(p: Project, b: BrandApply) {
     headingFont: b.headingFont,
     bodyFont: b.bodyFont,
     voice: b.voice ?? '',
+    logo: b.logo && p.assets[b.logo.assetId] ? { ...b.logo } : null,
   }
   if (b.caption) {
     p.captionStyle = { ...p.captionStyle, ...b.caption }
@@ -560,47 +561,73 @@ export function applyBrand(p: Project, b: BrandApply) {
   }
   if (b.outroAssetId && bumper(b.outroAssetId, BRAND_OUTRO, 'end')) changes.push('outro')
 
-  if (b.logo && p.assets[b.logo.assetId]) {
-    const a = p.assets[b.logo.assetId]!
-    const total = Math.max(...p.tracks.flatMap((t) => t.clips.map(clipEnd)), 0)
-    if (total > 0) {
-      const { width: W, height: H } = p.canvas
-      const fit = Math.min(W / (a.width || 1), H / (a.height || 1))
-      const containW = (a.width || 1) * fit
-      const scale = (b.logo.size * W) / containW
-      const w = containW * scale
-      const h = (a.height || 1) * fit * scale
-      const margin = Math.min(W, H) * 0.045
-      const right = b.logo.position.endsWith('right')
-      const bottom = b.logo.position.startsWith('bottom')
-      let track = p.tracks.find((t) => t.name === 'Watermark')
-      if (!track) {
-        track = {
-          id: newId('trk'),
-          kind: 'overlay',
-          name: 'Watermark',
-          muted: false,
-          hidden: false,
-          locked: false,
-          clips: [],
-        }
-        // Above every other picture track, below text and captions.
-        const at = p.tracks.findIndex((t) => t.kind === 'text' || t.kind === 'caption' || t.kind === 'audio')
-        p.tracks.splice(at < 0 ? p.tracks.length : at, 0, track)
-      }
-      const id = insertAsset(p, b.logo.assetId, { at: 0, trackId: track.id, overlay: true })
-      const clip = findClip(p, id)!.clip as MediaClip
-      clip.name = BRAND_WATERMARK
-      clip.duration = total
-      clip.transform = {
-        x: Math.round((right ? 1 : -1) * (W / 2 - margin - w / 2)),
-        y: Math.round((bottom ? 1 : -1) * (H / 2 - margin - h / 2)),
-        scale,
-        rotation: 0,
-        opacity: b.logo.opacity,
-      }
-      changes.push('logo watermark')
-    }
-  }
+  if (syncBrandWatermark(p)) changes.push('logo watermark')
   return changes
+}
+
+/**
+ * Keep the brand's logo watermark over the whole video: added once there is something to cover,
+ * stretched as the video grows or shrinks, removed when it is empty. If the user deletes the
+ * watermark (it was there in `prev`), the brand stops adding it. Returns true when one is shown.
+ */
+export function syncBrandWatermark(p: Project, prev?: Project): boolean {
+  const isMark = (c: { name: string }) => c.name === BRAND_WATERMARK
+  const marks = p.tracks.flatMap((t) => t.clips.filter(isMark))
+  const logo = p.brand?.logo
+  if (logo && prev && !marks.length && prev.tracks.some((t) => t.clips.some(isMark))) {
+    p.brand!.logo = null
+    return false
+  }
+  const end = Math.max(0, ...p.tracks.flatMap((t) => t.clips.filter((c) => !isMark(c)).map(clipEnd)))
+  if (!logo || !p.assets[logo.assetId] || end <= 0) {
+    if (marks.length) {
+      for (const t of p.tracks) t.clips = t.clips.filter((c) => !isMark(c))
+      p.tracks = p.tracks.filter((t) => !(t.name === 'Watermark' && !t.clips.length))
+    }
+    return false
+  }
+  if (marks.length) {
+    for (const m of marks) {
+      if (m.start !== 0) m.start = 0
+      if (m.duration !== end) m.duration = end
+    }
+    return true
+  }
+  const a = p.assets[logo.assetId]!
+  const { width: W, height: H } = p.canvas
+  const fit = Math.min(W / (a.width || 1), H / (a.height || 1))
+  const containW = (a.width || 1) * fit
+  const scale = (logo.size * W) / containW
+  const w = containW * scale
+  const h = (a.height || 1) * fit * scale
+  const margin = Math.min(W, H) * 0.045
+  const right = logo.position.endsWith('right')
+  const bottom = logo.position.startsWith('bottom')
+  let track = p.tracks.find((t) => t.name === 'Watermark')
+  if (!track) {
+    track = {
+      id: newId('trk'),
+      kind: 'overlay',
+      name: 'Watermark',
+      muted: false,
+      hidden: false,
+      locked: false,
+      clips: [],
+    }
+    // Above every other picture track, below text and captions.
+    const at = p.tracks.findIndex((t) => t.kind === 'text' || t.kind === 'caption' || t.kind === 'audio')
+    p.tracks.splice(at < 0 ? p.tracks.length : at, 0, track)
+  }
+  const id = insertAsset(p, logo.assetId, { at: 0, trackId: track.id, overlay: true })
+  const clip = findClip(p, id)!.clip as MediaClip
+  clip.name = BRAND_WATERMARK
+  clip.duration = end
+  clip.transform = {
+    x: Math.round((right ? 1 : -1) * (W / 2 - margin - w / 2)),
+    y: Math.round((bottom ? 1 : -1) * (H / 2 - margin - h / 2)),
+    scale,
+    rotation: 0,
+    opacity: logo.opacity,
+  }
+  return true
 }

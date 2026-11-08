@@ -16,7 +16,7 @@ function Shared() {
   const { data, isLoading } = useQuery({ queryKey: ['shared'], queryFn: () => listSharedWithMe() })
   return (
     <Page>
-      <PageHeader title="Shared with me" description="Projects other people shared with your email." />
+      <PageHeader title="Shared with me" description="Videos other people shared with your email." />
       {isLoading ? (
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (

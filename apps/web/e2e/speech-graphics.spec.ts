@@ -18,7 +18,7 @@ test('graphics panel: match graphics to speech replaces unrelated graphics in on
   })
   await signUp(page)
   await open(page, '/projects?new=true')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   await page.getByTestId('media-input').setInputFiles([fx('clip-a.mp4')])
   await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()

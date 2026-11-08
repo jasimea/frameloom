@@ -62,7 +62,7 @@ for (const theme of ['dark', 'light'] as const) {
     // The editor with media on the timeline.
     await open(page, '/projects?new=true')
     await page.getByLabel('Name').fill('A11y')
-    await page.getByRole('button', { name: 'Create project' }).click()
+    await page.getByRole('button', { name: 'Create video' }).click()
     await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
     await page.getByTestId('media-input').setInputFiles(fx('clip-a.mp4'))
     await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()

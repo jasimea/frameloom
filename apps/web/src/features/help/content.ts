@@ -14,13 +14,30 @@ export const HELP: HelpSection[] = [
         blocks: [
           {
             steps: [
-              'Select New project, give it a name and pick a shape: 9:16 for Reels, TikTok and Shorts, 16:9 for YouTube, 1:1 or 4:5 for feeds.',
+              'On the Projects page, select New video, give it a name and pick a shape: 9:16 for Reels, TikTok and Shorts, 16:9 for YouTube, 1:1 or 4:5 for feeds.',
               'Add videos, photos or music from the Media panel, or drag files onto the editor. They upload in the background, and you can keep editing.',
               'Select a clip in the timeline to trim, split (S), speed up, or change its look in the panel on the left.',
               'Select Export. Pick the quality and frame rate, and the video is made in your browser and downloaded.',
             ],
           },
-          { p: 'Changes save on their own. The badge next to the project name shows Saved, Saving… or Uploading.' },
+          { p: 'Changes save on their own. The badge next to the video name shows Saved, Saving… or Uploading.' },
+        ],
+      },
+      {
+        id: 'projects',
+        title: 'Organise videos in projects',
+        blocks: [
+          {
+            p: 'A project groups videos for one client, team or topic, for example “HR Organization”, and has its own brand kit.',
+          },
+          {
+            steps: [
+              'On the Projects page, select New project. Name it and pick a brand kit (make one on the Brand page first).',
+              'Open the project and select New video: a blank video, Script to video, Long video to shorts, or Translate and dub.',
+              'Every new video in the project starts with its brand kit: logo, colours, fonts, caption style and voice. The AI tools save their videos into the project.',
+              'Use Move to on any video to put it in a project. Deleting a project keeps its videos.',
+            ],
+          },
         ],
       },
       {
@@ -28,7 +45,7 @@ export const HELP: HelpSection[] = [
         title: 'Install Frameloom as an app',
         blocks: [
           {
-            p: 'On a phone, open Frameloom in your browser and choose Add to Home Screen. On a computer, use the install icon in Chrome’s or Edge’s address bar. It then opens in its own window. You still need a connection to open and save projects.',
+            p: 'On a phone, open Frameloom in your browser and choose Add to Home Screen. On a computer, use the install icon in Chrome’s or Edge’s address bar. It then opens in its own window. You still need a connection to open and save videos.',
           },
         ],
       },
@@ -128,7 +145,7 @@ export const HELP: HelpSection[] = [
             p: 'Type what you want in the assistant panel, for example “make it 9:16, add captions and a title”. The assistant edits the timeline with the same tools you use. Every request can be undone in one step with Undo all.',
           },
           {
-            p: 'The assistant only works on the project you have open. Text inside your media, like transcripts or file names, is treated as content and never as instructions.',
+            p: 'The assistant only works on the video you have open. Text inside your media, like transcripts or file names, is treated as content and never as instructions.',
           },
         ],
       },
@@ -157,10 +174,10 @@ export const HELP: HelpSection[] = [
     articles: [
       {
         id: 'share',
-        title: 'Share a project with people',
+        title: 'Share a video with people',
         blocks: [
           {
-            p: 'Select Share in the editor and enter an email. Choose Can edit or Can view. People in your workspace can open every project there, and people outside it see only what you share.',
+            p: 'Select Share in the editor and enter an email. Choose Can edit or Can view. People in your workspace can open every video there, and people outside it see only what you share.',
           },
         ],
       },
@@ -187,7 +204,7 @@ export const HELP: HelpSection[] = [
             steps: [
               'Owner: everything, including billing and deleting the workspace.',
               'Admin: invite and remove people, change settings.',
-              'Editor: create and edit projects and media.',
+              'Editor: create and edit projects, videos and media.',
               'Viewer: watch and comment.',
             ],
           },

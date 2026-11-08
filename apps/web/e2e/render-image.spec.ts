@@ -30,7 +30,7 @@ test('render image: headless Chrome renders a job to an H.264/AAC MP4 and exits'
   expect((await page.request.post('/api/dev/plan', { data: { plan: 'pro' } })).status()).toBe(200)
   await open(page, '/projects?new=true')
   await page.getByLabel('Name').fill('Machine check')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as { __frameloom: unknown }).__frameloom)
   await page.getByTestId('media-input').setInputFiles(fx('clip-a.mp4'))
   await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()

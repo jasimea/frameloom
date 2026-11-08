@@ -110,7 +110,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
   const cloudBlocked = !plan.cloudRender
     ? 'Cloud render is part of the Pro and Team plans'
     : ed.access === 'view'
-      ? 'You can view this project but not render it'
+      ? 'You can view this video but not render it'
       : projectDuration(doc) > MAX_RENDER_MINUTES * 60e6
         ? `Cloud render takes videos up to ${MAX_RENDER_MINUTES} minutes`
         : null
@@ -121,7 +121,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
 
   async function runCloud() {
     ed.player?.pause()
-    setPhase({ kind: 'running', label: 'Saving your project…', progress: 0, eta: null })
+    setPhase({ kind: 'running', label: 'Saving your video…', progress: 0, eta: null })
     try {
       await ed.saveNow()
       const ui = ed.ui.getState()
@@ -206,7 +206,7 @@ export function ExportDialog({ isOpen, setOpen }: ReturnType<typeof useExportDia
           <DialogTitle>Export</DialogTitle>
           <DialogDescription>
             {cloud
-              ? 'Renders on our servers from your saved project. You can close this and keep working.'
+              ? 'Renders on our servers from your saved video. You can close this and keep working.'
               : 'Renders in your browser. Nothing is uploaded.'}
           </DialogDescription>
         </DialogHeader>

@@ -26,7 +26,7 @@ async function newPage(browser: Browser) {
 async function project(page: Page, name: string) {
   await open(page, '/projects?new=true')
   await page.getByLabel('Name').fill(name)
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   return page.url().split('/edit/')[1]!.split('?')[0]!
 }
@@ -91,7 +91,7 @@ test('team: invite by link, roles are enforced, notifications, leave and remove'
   await viewer.getByTestId('add-comment').click()
   await expect(viewer.getByTestId('comment-list')).toContainText('Love the opening!')
   await open(viewer, '/projects?new=true')
-  await viewer.getByRole('button', { name: 'Create project' }).click()
+  await viewer.getByRole('button', { name: 'Create video' }).click()
   await expect(viewer.getByText(/needs the Editor role/)).toBeVisible()
 
   // Owner promotes them to editor; now they can create.
@@ -100,7 +100,7 @@ test('team: invite by link, roles are enforced, notifications, leave and remove'
   await owner.getByRole('option', { name: 'Editor' }).click()
   await expect(owner.getByText(/is now Editor/)).toBeVisible()
   await open(viewer, '/projects?new=true')
-  await viewer.getByRole('button', { name: 'Create project' }).click()
+  await viewer.getByRole('button', { name: 'Create video' }).click()
   await expect(viewer).toHaveURL(/\/edit\//)
 
   // Owner removes them; the workspace disappears from their session.

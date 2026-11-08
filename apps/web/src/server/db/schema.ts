@@ -172,6 +172,7 @@ export const project = sqliteTable(
 )
 
 // ── Organising & sharing ─────────────────────────────────────────
+/** A project: a named group of videos (e.g. a client) with its own brand kit. */
 export const folder = sqliteTable(
   'folder',
   {
@@ -181,6 +182,8 @@ export const folder = sqliteTable(
       .references(() => organization.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     color: text('color').notNull().default('#f97316'),
+    /** The project's brand kit: every new video in it starts with this brand. */
+    brandKitId: text('brand_kit_id').references((): AnySQLiteColumn => brandKit.id, { onDelete: 'set null' }),
     createdAt: ts('created_at').notNull().default(now),
   },
   (t) => [index('folder_ws_idx').on(t.workspaceId)],

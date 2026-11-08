@@ -53,7 +53,7 @@ function Storage() {
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>Not used in any project</CardTitle>
+          <CardTitle>Not used in any video</CardTitle>
           <CardDescription>Safe to delete: nothing on any timeline references these files.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col pt-6" data-testid="unused-media">

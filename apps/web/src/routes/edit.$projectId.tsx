@@ -18,13 +18,13 @@ export const Route = createFileRoute('/edit/$projectId')({
   head: ({ loaderData }) => ({ meta: [{ title: `${loaderData?.doc.name ?? 'Editor'} · Frameloom` }] }),
   pendingComponent: () => (
     <div className="grid h-dvh place-items-center text-sm text-muted-foreground" data-testid="editor-loading">
-      Opening project…
+      Opening video…
     </div>
   ),
   errorComponent: ({ error }) => (
     <div className="grid h-dvh place-items-center p-6 text-center">
       <div className="flex max-w-sm flex-col items-center gap-3">
-        <p className="font-medium">We couldn't open this project</p>
+        <p className="font-medium">We couldn't open this video</p>
         <p className="text-sm text-muted-foreground">{error instanceof Error ? error.message : 'Unknown error'}</p>
         <Button asChild>
           <Link to="/projects">Back to projects</Link>
@@ -42,7 +42,11 @@ function EditorRoute() {
   const [controller, setController] = useState<EditorController | null>(null)
   useEffect(() => {
     // Created in an effect so each mount (StrictMode mounts twice in dev) owns its controller.
-    const c = new EditorController(data.doc, data.revision, { access: data.access, shared: data.shared })
+    const c = new EditorController(data.doc, data.revision, {
+      access: data.access,
+      shared: data.shared,
+      folder: data.folder,
+    })
     ;(window as unknown as { __frameloom?: EditorController }).__frameloom = c
     setController(c)
     return () => {

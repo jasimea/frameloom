@@ -14,7 +14,7 @@ type Win = { __frameloom: unknown }
 async function project(page: Page, name: string) {
   await open(page, '/projects?new=true')
   await page.getByLabel('Name').fill(name)
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
 }
 

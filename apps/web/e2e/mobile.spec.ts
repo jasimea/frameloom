@@ -14,7 +14,7 @@ test('mobile: create a project and add media from the phone toolbar', async ({ p
   const { join } = await import('node:path')
   await signUp(page)
   await page.goto('/projects?new=true')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await expect(page).toHaveURL(/\/edit\//)
   await page.waitForFunction(() => !!(window as unknown as { __frameloom?: unknown }).__frameloom)
   const chooser = page.waitForEvent('filechooser')

@@ -1,14 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import {
+  ArrowLeft,
+  ChevronDown,
+  FileText,
+  Film,
   Folder,
   FolderInput,
   FolderPlus,
+  Languages,
   LayoutGrid,
   List,
   MoreHorizontal,
+  Palette,
   Plus,
   RotateCcw,
+  Scissors,
   Search,
   Trash2,
   X,
@@ -37,16 +44,17 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { foldersQuery } from '@/features/projects/in-project'
 import { NewProjectDialog } from '@/features/projects/new-project-dialog'
 import { type CardActions, ProjectCard, ProjectRow } from '@/features/projects/project-card'
 import { ShareDialog } from '@/features/projects/share-dialog'
 import { cn } from '@/lib/utils'
+import { listBrandKits } from '@/server/brand'
 import {
   createFolder,
   deleteFolder,
   duplicateProject,
   type FolderSummary,
-  listFolders,
   listProjects,
   moveProjects,
   type ProjectSummary,
@@ -60,7 +68,7 @@ import {
 import { saveAsTemplate } from '@/server/templates'
 
 export const projectsQuery = { queryKey: ['projects'], queryFn: () => listProjects() }
-export const foldersQuery = { queryKey: ['folders'], queryFn: () => listFolders() }
+export { foldersQuery } from '@/features/projects/in-project'
 
 const FOLDER_COLORS = ['#f97316', '#facc15', '#4ade80', '#2dd4bf', '#60a5fa', '#a78bfa', '#f472b6', '#94a3b8']
 
@@ -71,6 +79,7 @@ export const Route = createFileRoute('/_app/projects')({
     trash: z.boolean().optional(),
   }),
   head: () => ({ meta: [{ title: 'Projects · Frameloom' }] }),
+  // `folder` is a project (a group of videos with its own brand kit).
   component: Projects,
 })
 
@@ -111,8 +120,10 @@ function Projects() {
   const { data, isLoading } = useQuery({
     queryKey: ['projects', filters],
     queryFn: () => listProjects({ data: filters }),
+    // Videos are made elsewhere (editor, AI tools): always show the latest when this page opens.
+    staleTime: 0,
   })
-  const { data: folders } = useQuery(foldersQuery)
+  const { data: folders } = useQuery({ ...foldersQuery, staleTime: 0 })
   const activeFolder = folders?.find((f) => f.id === search.folder)
 
   // Selection resets when the list changes context.
@@ -135,22 +146,22 @@ function Projects() {
   const toTrash = (ids: string[]) =>
     run(
       () => trashProjects({ data: { ids } }),
-      (r) => `Moved ${r.count} project${r.count > 1 ? 's' : ''} to the trash`,
+      (r) => `Moved ${r.count} video${r.count > 1 ? 's' : ''} to the trash`,
     )
   const restore = (ids: string[]) =>
     run(
       () => restoreProjects({ data: { ids } }),
-      (r) => `Restored ${r.count} project${r.count > 1 ? 's' : ''}`,
+      (r) => `Restored ${r.count} video${r.count > 1 ? 's' : ''}`,
     )
   const move = (ids: string[], folderId: string | null) =>
     run(
       () => moveProjects({ data: { ids, folderId } }),
-      () => (folderId ? `Moved to ${folders?.find((f) => f.id === folderId)?.name}` : 'Removed from folder'),
+      () => (folderId ? `Moved to ${folders?.find((f) => f.id === folderId)?.name}` : 'Removed from the project'),
     )
   const duplicate = (id: string) =>
     run(
       () => duplicateProject({ data: { id } }),
-      () => 'Project duplicated',
+      () => 'Video duplicated',
     )
 
   const list = data ?? []
@@ -176,30 +187,43 @@ function Projects() {
         }
   const sel = [...selected]
   const title = trash ? 'Trash' : (activeFolder?.name ?? 'Projects')
+  const videos = (n: number) => `${n} video${n === 1 ? '' : 's'}`
 
   return (
     <Page>
+      {(activeFolder || trash) && (
+        <Link
+          to="/projects"
+          search={{}}
+          className="-mb-4 flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" />
+          All projects
+        </Link>
+      )}
       <PageHeader
         title={title}
         description={
           trash
-            ? `Deleted projects stay here for ${TRASH_DAYS} days, then they’re removed for good.`
-            : data
-              ? `${list.length} project${list.length === 1 ? '' : 's'}${activeFolder ? ' in this folder' : ' in this workspace'}.`
-              : 'All projects in this workspace.'
+            ? `Deleted videos stay here for ${TRASH_DAYS} days, then they’re removed for good.`
+            : activeFolder
+              ? `${data ? videos(list.length) : 'Videos'} · ${
+                  activeFolder.brandKitName ? `Brand kit: ${activeFolder.brandKitName}` : 'No brand kit'
+                }`
+              : 'Group videos by client, team or topic. New videos in a project start with its brand kit.'
         }
         actions={
           <div className="flex items-center gap-2">
             {activeFolder && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="icon" aria-label="Folder actions">
+                  <Button variant="outline" size="icon" aria-label="Project actions">
                     <MoreHorizontal />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onSelect={() => setFolderDialog({ mode: 'edit', folder: activeFolder })}>
-                    Rename folder
+                    Edit project
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
@@ -207,61 +231,94 @@ function Projects() {
                     onSelect={() =>
                       run(
                         () => deleteFolder({ data: { id: activeFolder.id } }),
-                        () => `Deleted folder “${activeFolder.name}”. Its projects are now unfiled.`,
+                        () => `Deleted the project “${activeFolder.name}”. Its videos are kept in All videos.`,
                       ).then(() => navigate({ search: {} }))
                     }
                   >
-                    Delete folder
+                    Delete project
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
-            {!trash && (
-              <Button onClick={() => setNewOpen(true)} data-testid="new-project">
-                <Plus />
-                New project
-              </Button>
+            {!activeFolder && !trash && (
+              <>
+                <Button variant="ghost" asChild>
+                  <Link to="/projects" search={{ trash: true }}>
+                    <Trash2 />
+                    Trash
+                  </Link>
+                </Button>
+                <Button variant="outline" onClick={() => setFolderDialog({ mode: 'new' })} data-testid="new-folder">
+                  <FolderPlus />
+                  New project
+                </Button>
+              </>
             )}
+            {!trash && <NewVideoMenu folderId={activeFolder?.id} onBlank={() => setNewOpen(true)} />}
           </div>
         }
       />
 
-      {/* Folders + trash */}
-      <nav className="-mt-2 flex flex-wrap items-center gap-2" aria-label="Folders">
-        <FolderChip active={!search.folder && !trash} to={{}} label="All projects" />
-        {folders?.map((f) => (
-          <FolderChip
-            key={f.id}
-            active={search.folder === f.id}
-            to={{ folder: f.id }}
-            label={f.name}
-            color={f.color}
-            count={f.count}
-          />
-        ))}
-        <Button variant="ghost" size="sm" onClick={() => setFolderDialog({ mode: 'new' })} data-testid="new-folder">
-          <FolderPlus />
-          New folder
-        </Button>
-        <div className="flex-1" />
-        <FolderChip active={trash} to={{ trash: true }} label="Trash" icon={<Trash2 className="size-3.5" />} />
-      </nav>
+      {!activeFolder && !trash && (
+        <section className="flex flex-col gap-3" aria-label="Projects">
+          <div
+            className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+            data-testid="project-tiles"
+          >
+            {folders?.map((f) => (
+              <Link
+                key={f.id}
+                to="/projects"
+                search={{ folder: f.id }}
+                className="flex items-start gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-accent"
+                data-testid="project-tile"
+              >
+                <span
+                  className="grid size-10 shrink-0 place-items-center rounded-lg"
+                  style={{ background: `${f.color}26` }}
+                >
+                  <Folder className="size-5" style={{ color: f.color }} />
+                </span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate font-medium">{f.name}</span>
+                  <span className="text-xs text-muted-foreground">{videos(f.count)}</span>
+                  <span className="flex items-center gap-1 truncate text-xs text-muted-foreground">
+                    <Palette className="size-3" />
+                    {f.brandKitName ?? 'No brand kit'}
+                  </span>
+                </span>
+              </Link>
+            ))}
+            <button
+              type="button"
+              onClick={() => setFolderDialog({ mode: 'new' })}
+              className="flex items-center gap-3 rounded-xl border border-dashed p-4 text-left text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <span className="grid size-10 place-items-center rounded-lg border border-dashed">
+                <Plus className="size-5" />
+              </span>
+              {folders?.length ? 'New project' : 'Create your first project (e.g. a client or team)'}
+            </button>
+          </div>
+          <h2 className="mt-3 text-sm font-medium text-muted-foreground">All videos</h2>
+        </section>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex h-9 w-full max-w-sm items-center gap-2 rounded-md border border-input px-3 text-muted-foreground">
           <Search className="size-4" />
-          <span className="sr-only">Search projects</span>
+          <span className="sr-only">Search videos</span>
           <input
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search projects"
+            placeholder="Search videos"
             className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none"
           />
         </label>
         <div className="flex-1" />
         <Select value={sort} onValueChange={(v) => setSort(v as Sort)}>
-          <SelectTrigger className="w-[150px]" aria-label="Sort projects">
+          <SelectTrigger className="w-[150px]" aria-label="Sort videos">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -321,7 +378,7 @@ function Projects() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
-                  <DropdownMenuItem onSelect={() => move(sel, null)}>No folder</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => move(sel, null)}>No project</DropdownMenuItem>
                   {folders?.map((f) => (
                     <DropdownMenuItem key={f.id} onSelect={() => move(sel, f.id)}>
                       <Folder style={{ color: f.color }} />
@@ -388,15 +445,15 @@ function Projects() {
             {trash
               ? 'Trash is empty'
               : q
-                ? 'No projects match your search'
+                ? 'No videos match your search'
                 : activeFolder
-                  ? 'This folder is empty'
-                  : 'No projects yet'}
+                  ? 'No videos in this project yet'
+                  : 'No videos yet'}
           </p>
           {!q && !trash && (
             <p className="max-w-sm text-sm text-muted-foreground">
               {activeFolder
-                ? 'Use “Move to” on any project to file it here.'
+                ? 'Use “New video” to make one with this project’s brand kit, or “Move to” on any video.'
                 : 'Start from scratch or from a template.'}
             </p>
           )}
@@ -404,7 +461,7 @@ function Projects() {
             <div className="flex gap-2">
               <Button onClick={() => setNewOpen(true)}>
                 <Plus />
-                New project
+                New video
               </Button>
               <Button variant="outline" asChild>
                 <Link to="/templates">Browse templates</Link>
@@ -423,7 +480,7 @@ function Projects() {
           renaming &&
           run(
             () => renameProject({ data: { id: renaming.id, name } }),
-            () => 'Project renamed',
+            () => 'Video renamed',
           ).then(() => setRenaming(null))
         }
       />
@@ -433,7 +490,7 @@ function Projects() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>
-              Delete {purging?.length === 1 ? 'this project' : `${purging?.length} projects`} forever?
+              Delete {purging?.length === 1 ? 'this video' : `${purging?.length} videos`} forever?
             </DialogTitle>
             <DialogDescription>This can’t be undone. Media stays in your library.</DialogDescription>
           </DialogHeader>
@@ -448,7 +505,7 @@ function Projects() {
                 purging &&
                 run(
                   () => purgeProjects({ data: { ids: purging } }),
-                  (r) => `Deleted ${r.count} project${r.count > 1 ? 's' : ''} forever`,
+                  (r) => `Deleted ${r.count} video${r.count > 1 ? 's' : ''} forever`,
                 ).then(() => setPurging(null))
               }
             >
@@ -461,28 +518,43 @@ function Projects() {
   )
 }
 
-function FolderChip(props: {
-  active: boolean
-  to: { folder?: string; trash?: boolean }
-  label: string
-  color?: string
-  count?: number
-  icon?: React.ReactNode
-}) {
+/** "New video" inside a project (or anywhere): blank, or one of the AI tools, saved into the project. */
+function NewVideoMenu({ folderId, onBlank }: { folderId?: string; onBlank: () => void }) {
+  const search = folderId ? { folder: folderId } : {}
   return (
-    <Link
-      to="/projects"
-      search={props.to}
-      aria-current={props.active ? 'page' : undefined}
-      className={cn(
-        'flex h-8 items-center gap-2 rounded-full border px-3 text-sm transition-colors hover:bg-accent',
-        props.active ? 'border-primary/50 bg-primary/10 text-primary-text' : 'text-muted-foreground',
-      )}
-    >
-      {props.icon ?? (props.color ? <Folder className="size-3.5" style={{ color: props.color }} /> : null)}
-      {props.label}
-      {props.count !== undefined && <span className="text-xs opacity-70">{props.count}</span>}
-    </Link>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button data-testid="new-project">
+          <Plus />
+          New video
+          <ChevronDown className="opacity-70" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuItem onSelect={onBlank} data-testid="new-blank-video">
+          <Film />
+          Blank video
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/ai/script" search={search} data-testid="new-script-video">
+            <FileText />
+            Script to video
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/ai/shorts" search={search}>
+            <Scissors />
+            Long video to shorts
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link to="/ai/dub" search={search}>
+            <Languages />
+            Translate and dub
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
@@ -508,9 +580,9 @@ function RenameDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>Rename project</DialogTitle>
+            <DialogTitle>Rename video</DialogTitle>
           </DialogHeader>
-          <Input aria-label="Project name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <Input aria-label="Video name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
@@ -558,7 +630,7 @@ export function TemplateDialog({
           <DialogHeader>
             <DialogTitle>Save as template</DialogTitle>
             <DialogDescription>
-              Your team can start new projects from it. Media stays linked from the library.
+              Your team can start new videos from it. Media stays linked from the library.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
@@ -606,26 +678,32 @@ function FolderDialog({
   const navigate = useNavigate({ from: '/projects' })
   const [name, setName] = useState('')
   const [color, setColor] = useState(FOLDER_COLORS[0]!)
+  const [kitId, setKitId] = useState('none')
+  const { data: kits } = useQuery({ queryKey: ['brand-kits'], queryFn: () => listBrandKits(), enabled: !!state })
   useEffect(() => {
     if (state?.mode === 'edit') {
       setName(state.folder.name)
       setColor(state.folder.color)
+      setKitId(state.folder.brandKitId ?? 'none')
     } else {
       setName('')
       setColor(FOLDER_COLORS[Math.floor(Math.random() * FOLDER_COLORS.length)]!)
+      setKitId('none')
     }
   }, [state])
   const submit = async () => {
+    const brandKitId = kitId === 'none' ? null : kitId
     try {
-      if (state?.mode === 'edit') await updateFolder({ data: { id: state.folder.id, name: name.trim(), color } })
+      if (state?.mode === 'edit')
+        await updateFolder({ data: { id: state.folder.id, name: name.trim(), color, brandKitId } })
       else {
-        const { id } = await createFolder({ data: { name: name.trim(), color } })
+        const { id } = await createFolder({ data: { name: name.trim(), color, brandKitId } })
         void navigate({ search: { folder: id } })
       }
       onDone()
       onClose()
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not save the folder')
+      toast.error(e instanceof Error ? e.message : 'Could not save the project')
     }
   }
   return (
@@ -639,16 +717,43 @@ function FolderDialog({
           }}
         >
           <DialogHeader>
-            <DialogTitle>{state?.mode === 'edit' ? 'Rename folder' : 'New folder'}</DialogTitle>
+            <DialogTitle>{state?.mode === 'edit' ? 'Edit project' : 'New project'}</DialogTitle>
+            <DialogDescription>A group of videos, e.g. a client or a team, with its own brand kit.</DialogDescription>
           </DialogHeader>
-          <Input
-            aria-label="Folder name"
-            placeholder="e.g. Client: Acme"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-          />
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Folder colour">
+          <div className="grid gap-2">
+            <Label htmlFor="project-folder-name">Name</Label>
+            <Input
+              id="project-folder-name"
+              aria-label="Project name"
+              placeholder="e.g. HR Organization"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label>Brand kit</Label>
+            <Select value={kitId} onValueChange={setKitId}>
+              <SelectTrigger className="w-full" aria-label="Brand kit">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No brand kit</SelectItem>
+                {kits?.map((k) => (
+                  <SelectItem key={k.id} value={k.id}>
+                    {k.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">
+              New videos in this project start with it: logo, colours, fonts, caption style and voice.{' '}
+              <Link to="/brand" className="underline underline-offset-2">
+                Make a brand kit
+              </Link>
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Project colour">
             {FOLDER_COLORS.map((c) => (
               <button
                 key={c}
@@ -670,7 +775,7 @@ function FolderDialog({
               Cancel
             </Button>
             <Button type="submit" data-testid="save-folder">
-              {state?.mode === 'edit' ? 'Save' : 'Create folder'}
+              {state?.mode === 'edit' ? 'Save' : 'Create project'}
             </Button>
           </DialogFooter>
         </form>

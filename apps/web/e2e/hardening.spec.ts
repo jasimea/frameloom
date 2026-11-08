@@ -25,7 +25,7 @@ test('security headers, sandboxed media and no CSP violations in the editor', as
   await signUp(page)
   await open(page, '/projects?new=true')
   await page.getByLabel('Name').fill('Headers')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   await page.getByTestId('media-input').setInputFiles(fx('clip-a.mp4'))
   await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()
@@ -71,7 +71,7 @@ test('daily maintenance empties trash older than 30 days, and only that', async 
   for (const name of ['Old cut', 'Keeper']) {
     await open(page, '/projects?new=true')
     await page.getByLabel('Name').fill(name)
-    await page.getByRole('button', { name: 'Create project' }).click()
+    await page.getByRole('button', { name: 'Create video' }).click()
     await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   }
   await open(page, '/projects')

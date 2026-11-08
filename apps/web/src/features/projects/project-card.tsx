@@ -98,7 +98,7 @@ function Menu({ p, folders, a }: { p: ProjectSummary; folders?: FolderSummary[];
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
                   <DropdownMenuItem disabled={!p.folderId} onSelect={() => a.onMove?.(null)}>
-                    No folder
+                    No project
                   </DropdownMenuItem>
                   {folders.map((f) => (
                     <DropdownMenuItem key={f.id} disabled={p.folderId === f.id} onSelect={() => a.onMove?.(f.id)}>
@@ -134,7 +134,7 @@ function Thumb({ p, className }: { p: ProjectSummary; className?: string }) {
       {p.thumbnail ? (
         <img src={p.thumbnail} alt="" className={cn('size-full object-contain', className)} />
       ) : (
-        <div className="grid size-full place-items-center text-xs text-muted-foreground">Empty project</div>
+        <div className="grid size-full place-items-center text-xs text-muted-foreground">Empty video</div>
       )}
       <span className="absolute top-2 left-2 rounded-md bg-black/65 px-1.5 py-0.5 text-xs font-medium text-white">
         {ratio === 'custom' ? `${p.width}×${p.height}` : ratio}

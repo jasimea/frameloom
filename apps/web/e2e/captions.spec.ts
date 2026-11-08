@@ -22,7 +22,7 @@ const lengthSec = async (page: Page) => {
 async function projectWith(page: Page, files: string[], panel: 'media' | 'audio' = 'media') {
   await signUp(page)
   await open(page, '/projects?new=true')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   if (panel === 'audio') await page.getByRole('button', { name: 'Audio', exact: true }).click()
   await page.getByTestId(panel === 'audio' ? 'audio-input' : 'media-input').setInputFiles(files.map(fx))

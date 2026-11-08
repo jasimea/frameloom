@@ -13,10 +13,11 @@ async function newProject(page: Page, name = 'Morning routine') {
   // Under full-suite load the first click can land before hydration; retry until the dialog opens.
   await expect(async () => {
     await page.getByTestId('new-project').click()
+    await page.getByTestId('new-blank-video').click({ timeout: 2000 })
     await expect(page.getByLabel('Name')).toBeVisible({ timeout: 2000 })
   }).toPass({ timeout: 30_000 })
   await page.getByLabel('Name').fill(name)
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await expect(page).toHaveURL(/\/edit\//)
   await expect(page.getByTestId('preview-canvas')).toBeVisible()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
@@ -158,7 +159,7 @@ test('projects: list, rename, duplicate and delete', async ({ page }) => {
 
   await card.getByRole('button', { name: /More actions/ }).click()
   await page.getByRole('menuitem', { name: 'Rename' }).click()
-  await page.getByLabel('Project name').fill('Cold brew v2')
+  await page.getByLabel('Video name').fill('Cold brew v2')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByTestId('project-card').filter({ hasText: 'Cold brew v2' })).toBeVisible()
 
@@ -177,10 +178,10 @@ test('projects: list, rename, duplicate and delete', async ({ page }) => {
     .click()
   // Deleting moves to the trash (restorable), so there's no confirmation step.
   await page.getByRole('menuitem', { name: 'Move to trash' }).click()
-  await expect(page.getByText('Moved 1 project to the trash')).toBeVisible()
+  await expect(page.getByText('Moved 1 video to the trash')).toBeVisible()
   await expect(page.getByTestId('project-card')).toHaveCount(1)
 
-  // Home shows it under Recent projects.
+  // Home shows it under Recent videos.
   await open(page, '/')
   await expect(page.getByTestId('project-card').filter({ hasText: 'Cold brew v2' })).toBeVisible()
 })
@@ -212,5 +213,5 @@ test('security: other users cannot open a project or its media; media supports r
   await signUp(b)
   expect((await b.request.get(`/api/media/${assetId}`)).status()).toBe(404)
   await b.goto(projectUrl)
-  await expect(b.getByText("We couldn't open this project")).toBeVisible()
+  await expect(b.getByText("We couldn't open this video")).toBeVisible()
 })

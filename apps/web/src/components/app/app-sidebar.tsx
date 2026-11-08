@@ -101,7 +101,7 @@ function SidebarBody({ session, onNavigate }: { session: AppSession; onNavigate?
         </button>
         <NotificationBell />
         <ActivityButton />
-        <Button size="icon-sm" asChild aria-label="New project">
+        <Button size="icon-sm" asChild aria-label="New video">
           <Link to="/projects" search={{ new: true }} onClick={onNavigate}>
             <Plus />
           </Link>

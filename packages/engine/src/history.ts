@@ -35,6 +35,11 @@ export class History {
   private listeners = new Set<() => void>()
   private snapshot: HistorySnapshot
   revision = 0
+  /**
+   * Runs after every recorded change, inside the same undo step: keeps derived parts of the
+   * document in line with the edit (e.g. the brand watermark spanning the whole video).
+   */
+  normalize?: (draft: Draft<Project>, before: Project) => void
 
   constructor(
     doc: Project,
@@ -61,8 +66,10 @@ export class History {
   /** Record one undoable step. Returns whatever the recipe returns. */
   apply<T = void>(label: string, recipe: (d: Draft<Project>) => T, source: 'user' | 'ai' = 'user'): T {
     let result: T | undefined
+    const before = this.base
     const [next, patches, inverse] = produceWithPatches(this.base, (d) => {
       result = recipe(d)
+      this.normalize?.(d, before)
     })
     if (patches.length) {
       this.past.push({ label, source, patches, inverse, at: Date.now() })

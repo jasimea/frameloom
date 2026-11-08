@@ -68,7 +68,7 @@ test('get started tracks real progress and opens the editor tour', async ({ page
 
   await open(page, '/projects?new=true')
   await page.getByLabel('Name').fill('Tour')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   await open(page, '/')
   await expect(card).toContainText('1 of 4 done')

@@ -60,7 +60,7 @@ test('a project shared with an email stays private until that email is verified'
   await signUp(owner)
   await open(owner, '/projects?new=true')
   await owner.getByLabel('Name').fill('Client cut')
-  await owner.getByRole('button', { name: 'Create project' }).click()
+  await owner.getByRole('button', { name: 'Create video' }).click()
   await owner.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   const id = await owner.evaluate(() => (window as unknown as Win).__frameloom.doc.id)
   const client = uniqueUser()
@@ -75,7 +75,7 @@ test('a project shared with an email stays private until that email is verified'
   const impostor = await newPage(browser)
   await signUp(impostor, client)
   await open(impostor, `/edit/${id}`)
-  await expect(impostor.getByText("We couldn't open this project")).toBeVisible()
+  await expect(impostor.getByText("We couldn't open this video")).toBeVisible()
   await open(impostor, '/shared')
   await expect(impostor.getByText('Client cut')).toHaveCount(0)
 

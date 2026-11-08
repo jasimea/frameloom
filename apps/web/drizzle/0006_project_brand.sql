@@ -1,0 +1,1 @@
+ALTER TABLE `folder` ADD `brand_kit_id` text REFERENCES brand_kit(id);

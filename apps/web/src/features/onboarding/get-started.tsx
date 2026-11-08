@@ -14,7 +14,7 @@ type Step = { key: keyof Omit<Onboarding, 'latestProjectId'>; title: string; hin
 const STEPS: Step[] = [
   {
     key: 'project',
-    title: 'Create a project',
+    title: 'Create a video',
     hint: 'Pick a shape for where it will be posted.',
     to: '/projects',
     search: { new: true },

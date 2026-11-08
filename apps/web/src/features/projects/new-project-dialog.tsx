@@ -28,7 +28,7 @@ export function NewProjectDialog({
   folderId?: string
 }) {
   const navigate = useNavigate()
-  const [name, setName] = useState('Untitled project')
+  const [name, setName] = useState('Untitled video')
   const [aspect, setAspect] = useState<AspectKey>('9:16')
   const [busy, setBusy] = useState(false)
 
@@ -40,7 +40,7 @@ export function NewProjectDialog({
       onOpenChange(false)
       await navigate({ to: '/edit/$projectId', params: { projectId: id } })
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not create the project')
+      toast.error(err instanceof Error ? err.message : 'Could not create the video')
     } finally {
       setBusy(false)
     }
@@ -51,7 +51,7 @@ export function NewProjectDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={create} className="flex flex-col gap-5">
           <DialogHeader>
-            <DialogTitle>New project</DialogTitle>
+            <DialogTitle>New video</DialogTitle>
             <DialogDescription>Pick a shape. You can change it later.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
@@ -83,7 +83,7 @@ export function NewProjectDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy ? 'Creating…' : 'Create project'}
+              {busy ? 'Creating…' : 'Create video'}
             </Button>
           </DialogFooter>
         </form>

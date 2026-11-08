@@ -22,6 +22,7 @@ import { buildScriptDoc, matchMedia, type StoryScene, scriptDuration } from '@/f
 import { TestVoiceNotice } from '@/features/ai-tools/test-voice-notice'
 import { startJob, useJobs } from '@/features/jobs/store'
 import { AssetThumb, LibraryPicker } from '@/features/media/library-picker'
+import { InProjectBar, useProject, useProjectKit } from '@/features/projects/in-project'
 import { aiCapabilities, createProjectFromDoc, synthesizeSpeech, writeScript } from '@/server/ai-tools'
 import { listBrandKits } from '@/server/brand'
 import { getLibraryAssets, listLibrary } from '@/server/library'
@@ -34,6 +35,8 @@ export const Route = createFileRoute('/_app/ai/script')({
     prompt: z.string().max(2000).optional(),
     seconds: z.enum(LENGTHS).optional(),
     aspect: z.enum(Object.keys(ASPECTS) as [AspectKey, ...AspectKey[]]).optional(),
+    /** The project (folder) to create the video in; its brand kit is preselected. */
+    folder: z.string().optional(),
   }),
   head: () => ({ meta: [{ title: 'Script to video · Frameloom' }] }),
   component: ScriptToVideo,
@@ -63,6 +66,8 @@ function ScriptToVideo() {
   const [writing, setWriting] = useState(false)
   const { data: kits } = useQuery({ queryKey: ['brand-kits'], queryFn: () => listBrandKits() })
   const { data: caps } = useQuery({ queryKey: ['ai-caps'], queryFn: () => aiCapabilities() })
+  const project = useProject(search.folder)
+  useProjectKit(project, kitId, setKitId)
   const kit = kits?.find((k) => k.id === kitId)
   const canVoice = !!caps?.tts
   const total = s.scenes.reduce((n, x) => n + x.seconds, 0)
@@ -122,7 +127,9 @@ function ScriptToVideo() {
           : null,
       })
       ctl.progress(0.92, 'Saving…')
-      const { id: pid } = await createProjectFromDoc({ data: { doc, durationUs: scriptDuration(doc) } })
+      const { id: pid } = await createProjectFromDoc({
+        data: { doc, durationUs: scriptDuration(doc), folderId: project?.id ?? null },
+      })
       return [{ label: 'Open draft', href: `/edit/${pid}` }]
     })
     store.setState({ jobId: id })
@@ -135,6 +142,7 @@ function ScriptToVideo() {
         title="Script to video"
         description="Describe the video. The AI writes the script, you edit the storyboard, and we build a first draft."
       />
+      <InProjectBar project={project} />
 
       <section className="grid gap-4 rounded-xl border bg-card p-5">
         <Label htmlFor="script-prompt">What is the video about?</Label>

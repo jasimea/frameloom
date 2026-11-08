@@ -98,7 +98,7 @@ function Templates() {
     <Page>
       <PageHeader
         title="Templates"
-        description="Start from a ready-made layout. Save any project as a template from its menu on the Projects page."
+        description="Start from a ready-made layout. Save any video as a template from its menu on the Projects page."
       />
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Template category">
         {CATEGORIES.filter((c) => c !== 'Team' || teamCount > 0).map((c) => (

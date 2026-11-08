@@ -92,7 +92,7 @@ function Library() {
     <Page>
       <PageHeader
         title="Library"
-        description="All media in this workspace. Use it in any project."
+        description="All media in this workspace. Use it in any video."
         actions={
           <>
             <Button onClick={() => input.current?.click()} data-testid="library-upload">
@@ -396,7 +396,7 @@ function AssetSheet({ id, onClose, onChanged }: { id: string | null; onClose: ()
                   ))}
                 </ul>
               ) : (
-                <span className="text-sm text-muted-foreground">Not used in any project.</span>
+                <span className="text-sm text-muted-foreground">Not used in any video.</span>
               )}
             </div>
             <Button

@@ -131,11 +131,11 @@ function ProjectName() {
   useEffect(() => setValue(doc.name), [doc.name])
   return (
     <input
-      aria-label="Project name"
+      aria-label="Video name"
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onBlur={() =>
-        value.trim() && value !== doc.name && ed.history.apply('Rename project', (d) => renameProject(d, value))
+        value.trim() && value !== doc.name && ed.history.apply('Rename video', (d) => renameProject(d, value))
       }
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
       className="h-8 w-48 min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 text-sm font-semibold outline-none hover:border-input focus:border-input md:w-64"
@@ -235,7 +235,7 @@ export function EditorHeader({ onExport }: { onExport: () => void }) {
         asChild
         aria-label={ed.shared ? 'Back to shared with me' : 'Back to projects'}
       >
-        <Link to={ed.shared ? '/shared' : '/projects'}>
+        <Link to={ed.shared ? '/shared' : '/projects'} search={ed.folder ? { folder: ed.folder.id } : {}}>
           <ChevronLeft />
         </Link>
       </Button>
@@ -245,6 +245,19 @@ export function EditorHeader({ onExport }: { onExport: () => void }) {
           Projects
         </Link>
         <span>/</span>
+        {ed.folder && (
+          <>
+            <Link
+              to="/projects"
+              search={{ folder: ed.folder.id }}
+              className="max-w-40 truncate hover:text-foreground"
+              data-testid="breadcrumb-project"
+            >
+              {ed.folder.name}
+            </Link>
+            <span>/</span>
+          </>
+        )}
       </nav>
       <ProjectName />
       <SaveBadge />

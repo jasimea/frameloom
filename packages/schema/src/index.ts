@@ -390,6 +390,16 @@ export const Project = z.object({
       bodyFont: z.string().default('Geist Variable'),
       /** How the brand talks (used by the AI assistant). */
       voice: z.string().default(''),
+      /** The logo watermark, kept over the whole video as it grows (null: none). */
+      logo: z
+        .object({
+          assetId: z.string(),
+          position: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right']),
+          opacity: z.number().min(0).max(1),
+          size: z.number().min(0.01).max(1),
+        })
+        .nullable()
+        .default(null),
     })
     .nullable()
     .default(null),

@@ -18,7 +18,7 @@ const doc = (page: Page) =>
 async function newProject(page: Page, name: string) {
   await open(page, '/projects?new=true')
   await page.getByLabel('Name').fill(name)
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await expect(page).toHaveURL(/\/edit\//)
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   return page.url().split('/edit/')[1]!
@@ -28,21 +28,21 @@ const card = (page: Page, name: string) => page.getByTestId('project-card').filt
 
 test.describe.configure({ mode: 'serial' })
 
-test('projects: folders, search, bulk move, trash, restore and delete forever', async ({ page }) => {
+test('projects of videos: search, bulk move, trash, restore and delete forever', async ({ page }) => {
   test.setTimeout(120_000)
   await signUp(page)
   for (const n of ['Alpha reel', 'Beta promo', 'Gamma vlog']) await newProject(page, n)
   await open(page, '/projects')
   await expect(page.getByTestId('project-card')).toHaveCount(3)
 
-  // Folder
+  // A project (a group of videos)
   await page.getByTestId('new-folder').click()
-  await page.getByLabel('Folder name').fill('Client: Acme')
+  await page.getByLabel('Project name').fill('Client: Acme')
   await page.getByTestId('save-folder').click()
   await expect(page.getByRole('heading', { name: 'Client: Acme' })).toBeVisible()
-  await expect(page.getByTestId('empty-projects')).toContainText('This folder is empty')
+  await expect(page.getByTestId('empty-projects')).toContainText('No videos in this project yet')
 
-  // Bulk move two projects into it
+  // Bulk move two videos into it
   await page.getByRole('link', { name: 'All projects' }).click()
   await card(page, 'Alpha reel').hover()
   await page.getByRole('checkbox', { name: 'Select Alpha reel' }).check()
@@ -56,10 +56,10 @@ test('projects: folders, search, bulk move, trash, restore and delete forever', 
 
   // Search narrows the list (server-side)
   await page.getByRole('link', { name: 'All projects' }).click()
-  await page.getByPlaceholder('Search projects').fill('gam')
+  await page.getByPlaceholder('Search videos').fill('gam')
   await expect(page.getByTestId('project-card')).toHaveCount(1)
   await expect(card(page, 'Gamma vlog')).toBeVisible()
-  await page.getByPlaceholder('Search projects').fill('')
+  await page.getByPlaceholder('Search videos').fill('')
 
   // List view persists
   await page.getByRole('radio', { name: 'List view' }).click()
@@ -127,7 +127,7 @@ test('sharing: view-only and edit access, shared media, and no access for others
 
   // A stranger gets neither the project nor its media
   await open(stranger, `/edit/${id}`)
-  await expect(stranger.getByText("We couldn't open this project")).toBeVisible()
+  await expect(stranger.getByText("We couldn't open this video")).toBeVisible()
   expect((await stranger.request.get(`/api/media/${media}`)).status()).toBe(404)
 
   // Upgrade to edit: guest's changes save to the owner's project
@@ -244,4 +244,35 @@ test('templates and brand kits', async ({ page }) => {
   expect(d.tracks.find((t) => t.name === 'Watermark')!.clips).toHaveLength(1)
   expect(Object.values(d.assets).some((a) => /logo/.test(a.name))).toBe(true)
   await expect(page.getByTestId('save-state')).toHaveText(/Saved/, { timeout: 30_000 })
+
+  // A project with that brand kit: new videos made inside it start with the brand.
+  await open(page, '/projects')
+  await page.getByTestId('new-folder').click()
+  await page.getByLabel('Project name').fill('HR Organization')
+  await page.getByRole('combobox', { name: 'Brand kit' }).click()
+  await page.getByRole('option', { name: 'Acme Rockets' }).click()
+  await page.getByTestId('save-folder').click()
+  await expect(page.getByRole('heading', { name: 'HR Organization' })).toBeVisible()
+  await expect(page.getByText('Brand kit: Acme Rockets')).toBeVisible()
+
+  await page.getByTestId('new-project').click()
+  await page.getByTestId('new-blank-video').click()
+  await page.getByLabel('Name').fill('Onboarding welcome')
+  await page.getByRole('button', { name: 'Create video' }).click()
+  await expect(page).toHaveURL(/\/edit\//)
+  await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
+  d = await doc(page)
+  expect(d.brand?.name).toBe('Acme Rockets')
+  expect(d.captionStyle.highlight).toBe('#7c3aed')
+  // The logo watermark is remembered and appears once the video has something to cover.
+  expect((d.brand as { logo?: unknown } | null)?.logo).toBeTruthy()
+  await expect(page.getByTestId('breadcrumb-project')).toHaveText('HR Organization')
+
+  // The AI tools open inside the project with its brand kit chosen.
+  await page.getByTestId('breadcrumb-project').click()
+  await expect(page.getByTestId('project-card').filter({ hasText: 'Onboarding welcome' })).toBeVisible()
+  await page.getByTestId('new-project').click()
+  await page.getByTestId('new-script-video').click()
+  await expect(page.getByTestId('in-project')).toContainText('HR Organization')
+  await expect(page.getByTestId('in-project')).toContainText('Brand kit: Acme Rockets')
 })

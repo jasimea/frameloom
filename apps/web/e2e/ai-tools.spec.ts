@@ -178,7 +178,7 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
     await expect(page.getByTestId('library-card')).toHaveCount(1, { timeout: 30_000 })
     await open(page, '/projects?new=true')
     await page.getByLabel('Name').fill('Coffee talk')
-    await page.getByRole('button', { name: 'Create project' }).click()
+    await page.getByRole('button', { name: 'Create video' }).click()
     await editorReady(page)
     await page.getByTestId('media-input').setInputFiles(fx('clip-a.mp4'))
     await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()
@@ -208,7 +208,7 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
 
     // Translate (captions only) and dub
     await open(page, '/ai/dub')
-    await page.getByRole('combobox', { name: 'Project to translate' }).click()
+    await page.getByRole('combobox', { name: 'Video to translate' }).click()
     await page.getByRole('option', { name: 'Coffee talk' }).click()
     await expect(page.getByTestId('dub-lines')).toContainText('caption lines')
     await page.getByTestId('run-translate').click()
@@ -220,7 +220,7 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
     expect(clipsOf(d, 'caption').every((c) => c.words![0]!.text === '[sp]')).toBe(true)
 
     await open(page, '/ai/dub')
-    await page.getByRole('combobox', { name: 'Project to translate' }).click()
+    await page.getByRole('combobox', { name: 'Video to translate' }).click()
     await page.getByRole('option', { name: 'Coffee talk', exact: true }).click()
     await page.getByRole('button', { name: 'Spanish' }).click()
     await page.getByRole('button', { name: 'French' }).click()
@@ -243,7 +243,7 @@ test.describe('AI tools (test model, transcriber, vision and voice)', () => {
     await page.getByTestId('library-input').setInputFiles(fx('still.png'))
     await expect(page.getByTestId('library-card')).toHaveCount(1, { timeout: 30_000 })
     await open(page, '/projects?new=true')
-    await page.getByRole('button', { name: 'Create project' }).click()
+    await page.getByRole('button', { name: 'Create video' }).click()
     await editorReady(page)
     await page.getByTestId('media-input').setInputFiles(fx('clip-a.mp4'))
     await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()

@@ -6,6 +6,7 @@ import { createFileRoute, Link } from '@tanstack/react-router'
 import { Check, Film, Library, Loader2, RotateCcw, Scissors, Sparkles, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { z } from 'zod'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { Page, PageHeader } from '@/components/app/page'
@@ -22,6 +23,7 @@ import { buildShorts } from '@/features/ai-tools/shorts'
 import { type JobResult, startJob, useJobs } from '@/features/jobs/store'
 import { AssetThumb, LibraryPicker } from '@/features/media/library-picker'
 import { uploadToLibrary } from '@/features/media/uploader'
+import { InProjectBar, useProject, useProjectKit } from '@/features/projects/in-project'
 import { cn } from '@/lib/utils'
 import { createProjectFromDoc, findHighlights, type Highlight } from '@/server/ai-tools'
 import { listBrandKits } from '@/server/brand'
@@ -29,6 +31,8 @@ import { getLibraryAssets, type LibraryAsset } from '@/server/library'
 import { createFolder } from '@/server/projects'
 
 export const Route = createFileRoute('/_app/ai/shorts')({
+  /** `folder`: the project to save the shorts in (its brand kit is preselected). */
+  validateSearch: z.object({ folder: z.string().optional() }),
   head: () => ({ meta: [{ title: 'Long video to shorts · Frameloom' }] }),
   component: Shorts,
 })
@@ -79,6 +83,8 @@ function Shorts() {
   const [reframe, setReframe] = useState(true)
   const [kitId, setKitId] = useState<string>('none')
   const { data: kits } = useQuery({ queryKey: ['brand-kits'], queryFn: () => listBrandKits() })
+  const project = useProject(Route.useSearch().folder)
+  useProjectKit(project, kitId, setKitId)
 
   const choose = (a: Asset & { thumbnail: string | null }) =>
     store.setState({ source: a, transcript: null, highlights: [], created: [] })
@@ -159,8 +165,13 @@ function Shorts() {
         (p, stage) => ctl.progress(p * 0.85, stage),
         ctl.signal,
       )
-      ctl.progress(0.88, 'Saving projects…')
-      const folder = await createFolder({ data: { name: `Shorts · ${src.name.replace(/\.[^.]+$/, '')}`.slice(0, 60) } })
+      ctl.progress(0.88, 'Saving videos…')
+      // Into the project it was started from, or a new project named after the source.
+      const folder = project
+        ? { id: project.id }
+        : await createFolder({
+            data: { name: `Shorts · ${src.name.replace(/\.[^.]+$/, '')}`.slice(0, 60), brandKitId: kit?.id ?? null },
+          })
       const results: JobResult[] = []
       for (const [i, b] of built.entries()) {
         const { id: pid } = await createProjectFromDoc({
@@ -169,7 +180,7 @@ function Shorts() {
         results.push({ label: b.doc.name, href: `/edit/${pid}` })
         ctl.progress(0.88 + (0.12 * (i + 1)) / built.length, `Saved ${i + 1} of ${built.length}`)
       }
-      results.push({ label: 'Open folder', href: `/projects?folder=${folder.id}` })
+      results.push({ label: 'Open project', href: `/projects?folder=${folder.id}` })
       return results
     })
     store.setState({ jobId: id })
@@ -184,6 +195,7 @@ function Shorts() {
         title="Long video to shorts"
         description="Find the best standalone moments in a long recording and turn them into vertical shorts with captions."
       />
+      <InProjectBar project={project} />
 
       {/* 1. Source */}
       <section className="grid gap-4 rounded-xl border bg-card p-5 lg:grid-cols-[1fr_auto]">

@@ -35,7 +35,7 @@ test('graphics: add from the gallery, edit in the inspector, swap and upload log
   await signUp(page)
   await open(page, '/projects?new=true')
   await page.getByLabel('Name').fill('Graphics test')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   const before = await luma(page)
 
@@ -108,7 +108,7 @@ test('graphics keep off faces in the footage (found in the background, one undoa
   await signUp(page)
   await open(page, '/projects?new=true')
   await page.getByLabel('Name').fill('Talking head')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   await page.getByTestId('media-input').setInputFiles(fx('clip-a.mp4'))
   await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()

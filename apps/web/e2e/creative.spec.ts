@@ -49,7 +49,7 @@ async function editor(page: Page) {
   await signUp(page)
   await open(page, '/projects?new=true')
   await page.getByRole('radio', { name: '9:16' }).click()
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
   await page.getByTestId('media-input').setInputFiles([fx('clip-a.mp4'), fx('clip-b.mp4')])
   await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()

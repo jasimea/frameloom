@@ -455,7 +455,7 @@ function IconPicker({
         </div>
         {images.length > 0 && !needle && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">In this project</span>
+            <span className="text-xs font-medium text-muted-foreground">In this video</span>
             <div className="flex flex-wrap gap-2">
               {images.map((a) => (
                 <button key={a.id} type="button" aria-label={`Use ${a.name}`} onClick={() => onPick(`asset:${a.id}`)}>

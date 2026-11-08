@@ -8,7 +8,7 @@ import { createDb, schema } from './db'
 import { HttpError, requireActor, requireEditor } from './guard'
 import { purgeTrash } from './maintenance.server'
 import { deliverWebhooks, notify } from './notify.server'
-import { docKey, folderIn, insertProject } from './projects.server'
+import { brandFromProject, docKey, folderIn, insertProject } from './projects.server'
 import { uid } from './util'
 
 export { TRASH_DAYS } from '@/lib/retention'
@@ -95,7 +95,7 @@ export const listProjects = createServerFn({ method: 'GET' })
 export const createProject = createServerFn({ method: 'POST' })
   .validator(
     z.object({
-      name: z.string().trim().min(1).max(120).default('Untitled project'),
+      name: z.string().trim().min(1).max(120).default('Untitled video'),
       aspect: z.enum(Object.keys(ASPECTS) as [keyof typeof ASPECTS, ...(keyof typeof ASPECTS)[]]).default('9:16'),
       folderId: z.string().nullable().optional(),
     }),
@@ -104,19 +104,40 @@ export const createProject = createServerFn({ method: 'POST' })
     const { userId, workspaceId } = await requireEditor()
     const id = uid()
     const doc = emptyProject(id, data.name, data.aspect)
+    // A video made inside a project starts with the project's brand kit.
+    await brandFromProject(doc, workspaceId, data.folderId)
     return insertProject({ id, doc, userId, workspaceId, folderId: data.folderId ?? null })
   })
 
 export const getProject = createServerFn({ method: 'GET' })
   .validator(z.object({ id: z.string().min(1) }))
-  .handler(async ({ data }): Promise<{ doc: Project; revision: number; access: ProjectAccess; shared: boolean }> => {
-    const actor = await requireActor()
-    const { row, access, member } = await projectAccess(actor, data.id, 'view')
-    const obj = await env.MEDIA.get(docKey(data.id))
-    if (!obj) throw new HttpError(404, 'Project file missing')
-    const doc = parseProject(await obj.json())
-    return { doc, revision: row.revision, access, shared: !member }
-  })
+  .handler(
+    async ({
+      data,
+    }): Promise<{
+      doc: Project
+      revision: number
+      access: ProjectAccess
+      shared: boolean
+      /** The project (folder) the video is in, for members. */
+      folder: { id: string; name: string } | null
+    }> => {
+      const actor = await requireActor()
+      const { row, access, member } = await projectAccess(actor, data.id, 'view')
+      const obj = await env.MEDIA.get(docKey(data.id))
+      if (!obj) throw new HttpError(404, 'Video file missing')
+      const doc = parseProject(await obj.json())
+      const folder =
+        member && row.folderId
+          ? ((await createDb(env.DB)
+              .select({ id: schema.folder.id, name: schema.folder.name })
+              .from(schema.folder)
+              .where(eq(schema.folder.id, row.folderId))
+              .get()) ?? null)
+          : null
+      return { doc, revision: row.revision, access, shared: !member, folder }
+    },
+  )
 
 export const saveProject = createServerFn({ method: 'POST' })
   .validator(
@@ -270,8 +291,15 @@ export const duplicateProject = createServerFn({ method: 'POST' })
     })
   })
 
-// ── Folders ───────────────────────────────────────────────────────
-export type FolderSummary = { id: string; name: string; color: string; count: number }
+// ── Projects (folders of videos, each with its own brand kit) ──────
+export type FolderSummary = {
+  id: string
+  name: string
+  color: string
+  count: number
+  brandKitId: string | null
+  brandKitName: string | null
+}
 
 export const listFolders = createServerFn({ method: 'GET' }).handler(async (): Promise<FolderSummary[]> => {
   const { workspaceId } = await requireActor()
@@ -287,7 +315,22 @@ export const listFolders = createServerFn({ method: 'GET' }).handler(async (): P
     .where(and(eq(schema.project.workspaceId, workspaceId), isNull(schema.project.deletedAt)))
     .groupBy(schema.project.folderId)
   const by = new Map(counts.map((c) => [c.folderId, c.n]))
-  return folders.map((f) => ({ id: f.id, name: f.name, color: f.color, count: by.get(f.id) ?? 0 }))
+  const kits = await db
+    .select({ id: schema.brandKit.id, name: schema.brandKit.name })
+    .from(schema.brandKit)
+    .where(eq(schema.brandKit.workspaceId, workspaceId))
+  const kitName = new Map(kits.map((k) => [k.id, k.name]))
+  return folders.map((f) => {
+    const kit = f.brandKitId && kitName.has(f.brandKitId) ? f.brandKitId : null
+    return {
+      id: f.id,
+      name: f.name,
+      color: f.color,
+      count: by.get(f.id) ?? 0,
+      brandKitId: kit,
+      brandKitName: kit ? kitName.get(kit)! : null,
+    }
+  })
 })
 
 const folderBody = z.object({
@@ -296,14 +339,29 @@ const folderBody = z.object({
     .string()
     .regex(/^#[0-9a-f]{6}$/i)
     .default('#f97316'),
+  brandKitId: z.string().nullable().optional(),
 })
+
+/** A brand kit id must belong to this workspace. */
+async function kitIn(workspaceId: string, id: string | null | undefined) {
+  if (!id) return
+  const k = await createDb(env.DB)
+    .select({ id: schema.brandKit.id })
+    .from(schema.brandKit)
+    .where(and(eq(schema.brandKit.id, id), eq(schema.brandKit.workspaceId, workspaceId)))
+    .get()
+  if (!k) throw new HttpError(404, 'Brand kit not found')
+}
 
 export const createFolder = createServerFn({ method: 'POST' })
   .validator(folderBody)
   .handler(async ({ data }) => {
     const { workspaceId } = await requireEditor()
+    await kitIn(workspaceId, data.brandKitId)
     const id = uid()
-    await createDb(env.DB).insert(schema.folder).values({ id, workspaceId, name: data.name, color: data.color })
+    await createDb(env.DB)
+      .insert(schema.folder)
+      .values({ id, workspaceId, name: data.name, color: data.color, brandKitId: data.brandKitId ?? null })
     return { id }
   })
 
@@ -312,11 +370,12 @@ export const updateFolder = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { workspaceId } = await requireEditor()
     await folderIn(workspaceId, data.id)
+    await kitIn(workspaceId, data.brandKitId)
     const { id, ...patch } = data
     await createDb(env.DB).update(schema.folder).set(patch).where(eq(schema.folder.id, id))
   })
 
-/** Delete a folder; its projects stay (unfiled). */
+/** Delete a project (folder); its videos stay, outside any project. */
 export const deleteFolder = createServerFn({ method: 'POST' })
   .validator(z.object({ id: z.string() }))
   .handler(async ({ data }) => {

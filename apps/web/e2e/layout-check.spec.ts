@@ -18,7 +18,7 @@ test('export: the layout check finds a graphic off the frame, fixes it, and asks
   await signUp(page)
   await open(page, '/projects?new=true')
   await page.getByLabel('Name').fill('Layout check')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as Win).__frameloom)
 
   await page.getByRole('navigation', { name: 'Tools' }).getByRole('button', { name: 'Graphics' }).click()

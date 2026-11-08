@@ -10,7 +10,7 @@ test('real LLM edits the timeline (set REAL_LLM=1)', async ({ page }) => {
   await signUp(page)
   await open(page, '/projects?new=true')
   await page.getByRole('radio', { name: '16:9' }).click()
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByRole('button', { name: 'Create video' }).click()
   await page.waitForFunction(() => !!(window as unknown as { __frameloom: any }).__frameloom)
   await page.getByTestId('media-input').setInputFiles([fx('clip-a.mp4'), fx('clip-b.mp4')])
   await page.getByRole('button', { name: 'Add clip-a.mp4 to timeline' }).click()

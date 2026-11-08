@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { Captions, Check, Languages, Loader2, Mic, MicOff } from 'lucide-react'
 import { useState } from 'react'
+import { z } from 'zod'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { Page, PageHeader } from '@/components/app/page'
@@ -13,11 +14,14 @@ import { aiMock } from '@/features/ai-tools/common'
 import { TestVoiceNotice } from '@/features/ai-tools/test-voice-notice'
 import { buildTranslatedDoc, captionClips, captionText, TARGET_LANGUAGES } from '@/features/ai-tools/translate'
 import { type JobResult, startJob, useJobs } from '@/features/jobs/store'
+import { InProjectBar, useProject } from '@/features/projects/in-project'
 import { cn } from '@/lib/utils'
 import { aiCapabilities, createProjectFromDoc, synthesizeSpeech, translateLines } from '@/server/ai-tools'
 import { getProject, listProjects } from '@/server/projects'
 
 export const Route = createFileRoute('/_app/ai/dub')({
+  /** `folder`: the project to save the dubbed videos in (default: the source video's project). */
+  validateSearch: z.object({ folder: z.string().optional() }),
   head: () => ({ meta: [{ title: 'Translate and dub · Frameloom' }] }),
   component: Dub,
 })
@@ -31,6 +35,7 @@ function Dub() {
   const running = job?.status === 'running'
   const { data: projects } = useQuery({ queryKey: ['projects', {}], queryFn: () => listProjects({ data: {} }) })
   const { data: caps } = useQuery({ queryKey: ['ai-caps'], queryFn: () => aiCapabilities() })
+  const project = useProject(Route.useSearch().folder)
   const [projectId, setProjectId] = useState<string>('')
   const [langs, setLangs] = useState<string[]>(['es'])
   const [mode, setMode] = useState<'captions' | 'dub'>('captions')
@@ -80,7 +85,8 @@ function Dub() {
           }
           const translated = buildTranslatedDoc(doc, out, lang, dub ? { voices } : undefined)
           const duration = Math.max(0, ...translated.tracks.flatMap((t) => t.clips.map((c) => c.start + c.duration)))
-          const { id: pid } = await createProjectFromDoc({ data: { doc: translated, durationUs: duration } })
+          const folderId = project?.id ?? projects?.find((p) => p.id === projectId)?.folderId ?? null
+          const { id: pid } = await createProjectFromDoc({ data: { doc: translated, durationUs: duration, folderId } })
           results.push({ label: lang.name, href: `/edit/${pid}` })
           ctl.progress(base + span, `${lang.name} ready`)
         }
@@ -95,14 +101,15 @@ function Dub() {
     <Page>
       <PageHeader
         title="Translate and dub"
-        description="Make language versions of a project: translated captions, and optionally an AI voice in that language."
+        description="Make language versions of a video: translated captions, and optionally an AI voice in that language."
       />
+      <InProjectBar project={project} />
       <section className="grid gap-5 rounded-xl border bg-card p-5">
         <div className="grid max-w-md gap-1.5">
-          <Label>Project</Label>
+          <Label>Video</Label>
           <Select value={projectId} onValueChange={(v) => setProjectId(v)}>
-            <SelectTrigger className="w-full" aria-label="Project to translate">
-              <SelectValue placeholder="Choose a project with captions" />
+            <SelectTrigger className="w-full" aria-label="Video to translate">
+              <SelectValue placeholder="Choose a video with captions" />
             </SelectTrigger>
             <SelectContent>
               {projects?.map((p) => (
@@ -119,7 +126,7 @@ function Dub() {
             >
               {lines.length
                 ? `${lines.length} caption lines to translate`
-                : 'This project has no captions yet. Add captions in the editor first.'}
+                : 'This video has no captions yet. Add captions in the editor first.'}
             </span>
           )}
         </div>

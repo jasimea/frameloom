@@ -25,7 +25,7 @@ const placeholders: Record<Mode, string> = {
   'Script to video': 'A 30 second Reel about our new cold brew. Upbeat, bold captions, end with a visit us card.',
   'Long video to shorts':
     'Upload a podcast, webinar or vlog on the next page and get vertical shorts of its best moments.',
-  'Edit my footage': 'Start a blank project and add your clips. The assistant can cut, caption and resize for you.',
+  'Edit my footage': 'Start a blank video and add your clips. The assistant can cut, caption and resize for you.',
 }
 
 const tools = [
@@ -136,7 +136,7 @@ function Home() {
             )}
             <div className="flex-1" />
             <Button onClick={go} data-testid="generate-draft">
-              {script ? 'Generate draft' : mode === 'Edit my footage' ? 'New project' : 'Choose a recording'}
+              {script ? 'Generate draft' : mode === 'Edit my footage' ? 'New video' : 'Choose a recording'}
               <ArrowRight />
             </Button>
           </div>
@@ -175,7 +175,7 @@ function RecentProjects() {
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold tracking-tight">Recent projects</h2>
+        <h2 className="text-xl font-semibold tracking-tight">Recent videos</h2>
         {recent.length > 0 && (
           <Button variant="ghost" size="sm" asChild>
             <Link to="/projects">View all</Link>
@@ -193,7 +193,7 @@ function RecentProjects() {
           className="grid place-items-center gap-3 rounded-xl border border-dashed p-10 text-center"
           data-testid="empty-projects"
         >
-          <p className="font-medium">No projects yet</p>
+          <p className="font-medium">No videos yet</p>
           <p className="max-w-sm text-sm text-muted-foreground">
             Start from a blank timeline or describe a video above.
           </p>

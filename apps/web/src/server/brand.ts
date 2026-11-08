@@ -62,7 +62,10 @@ export const deleteBrandKit = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { workspaceId } = await requireEditor()
     await ownKit(workspaceId, data.id)
-    await createDb(env.DB).delete(schema.brandKit).where(eq(schema.brandKit.id, data.id))
+    const db = createDb(env.DB)
+    // Projects using it keep their videos and simply have no brand kit any more.
+    await db.update(schema.folder).set({ brandKitId: null }).where(eq(schema.folder.brandKitId, data.id))
+    await db.delete(schema.brandKit).where(eq(schema.brandKit.id, data.id))
   })
 
 // ── Import from website ──────────────────────────────────────────
