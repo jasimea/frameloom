@@ -212,6 +212,36 @@ function freeBand(r: Region, obstacles: Box[], gap: number): Region {
   return best.bottom - best.top > 0 ? best : r
 }
 
+/**
+ * Empty rectangles of `r` that no obstacle (plus `gap`) touches: every rectangle whose sides lie on
+ * the region's or an obstacle's edges, keeping the maximal ones. Covers free bands above and below a
+ * face and free columns beside it, so a graphic shrinks no more than it has to.
+ */
+function freeRects(r: Region, obstacles: Box[], gap: number): Region[] {
+  const obs = obstacles
+    .map((o) => ({ l: o.x - o.w / 2 - gap, r: o.x + o.w / 2 + gap, t: o.y - o.h / 2 - gap, b: o.y + o.h / 2 + gap }))
+    .filter((o) => o.r > r.left && o.l < r.right && o.b > r.top && o.t < r.bottom)
+  const xs = [...new Set([r.left, r.right, ...obs.flatMap((o) => [o.l, o.r])])]
+    .filter((x) => x >= r.left && x <= r.right)
+    .sort((a, b) => a - b)
+  const ys = [...new Set([r.top, r.bottom, ...obs.flatMap((o) => [o.t, o.b])])]
+    .filter((y) => y >= r.top && y <= r.bottom)
+    .sort((a, b) => a - b)
+  const out: Region[] = []
+  for (let i = 0; i < xs.length; i++)
+    for (let j = i + 1; j < xs.length; j++)
+      for (let a = 0; a < ys.length; a++)
+        for (let b = a + 1; b < ys.length; b++) {
+          const g = { left: xs[i]!, right: xs[j]!, top: ys[a]!, bottom: ys[b]! }
+          if (
+            obs.some((o) => o.r > g.left + 1e-6 && o.l < g.right - 1e-6 && o.b > g.top + 1e-6 && o.t < g.bottom - 1e-6)
+          )
+            continue
+          out.push(g)
+        }
+  return out
+}
+
 /** Place a text, sticker or motion clip: inside the frame, off the captions and clear of overlays shown with it. */
 export function fitOverlay(p: Project, c: Clip) {
   if (c.type === 'motion') {
@@ -240,14 +270,23 @@ export function fitOverlay(p: Project, c: Clip) {
         // No room beside them at this size: shrink into the free band that fits it biggest, above
         // the captions or (in a close-up, where a face fills the middle) below them.
         const gap = shortEdge(p) * 0.02
-        const regions = [freeBand(r, obstacles, gap)]
+        const areas = [r]
         const band = captionBand(p)
         const s = safeArea(p)
-        if (band && band.bottom + gap < s.bottom)
-          regions.push(freeBand({ ...r, top: band.bottom + gap, bottom: s.bottom }, obstacles, gap))
+        if (band && band.bottom + gap < s.bottom) areas.push({ ...r, top: band.bottom + gap, bottom: s.bottom })
         const scaleIn = (g: Region) => Math.min(k, (g.right - g.left) / m.w, (g.bottom - g.top) / m.h)
-        const clear = (g: Region) => !obstacles.some((o) => hits(fits(scaleIn(g), g), o, 0))
-        r = regions.reduce((a, b) => (clear(b) !== clear(a) ? (clear(b) ? b : a) : scaleIn(b) > scaleIn(a) ? b : a))
+        const near = (g: Region) =>
+          Math.hypot((g.left + g.right) / 2 - c.transform.x, (g.top + g.bottom) / 2 - c.transform.y)
+        let best: Region | null = null
+        for (const a of areas)
+          for (const g of freeRects(a, obstacles, gap))
+            if (
+              !best ||
+              scaleIn(g) > scaleIn(best) + 1e-3 ||
+              (Math.abs(scaleIn(g) - scaleIn(best)) <= 1e-3 && near(g) < near(best))
+            )
+              best = g
+        r = best ?? freeBand(r, obstacles, gap)
         k = scaleIn(r)
         at = fits(k, r)
       }

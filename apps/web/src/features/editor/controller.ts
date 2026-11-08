@@ -347,6 +347,27 @@ export class EditorController {
     })
   }
 
+  /**
+   * Graphics that follow the speech: a text model reads the timed transcript (and the user's script,
+   * when given, to correct misheard words) and plans graphics; they are placed in one undo step.
+   */
+  async matchGraphicsToSpeech(opts: { script?: string; replace: boolean; mock?: boolean }) {
+    const lines = cmd.speechLines(this.doc)
+    if (!lines.length) throw new Error('There is no speech to follow yet. Add captions first.')
+    const { planSpeechGraphics } = await import('@/server/ai-tools')
+    const plan = await planSpeechGraphics({
+      data: {
+        lines,
+        total: cmd.projectDuration(this.doc) / 1e6,
+        script: opts.script?.trim() || undefined,
+        mock: opts.mock,
+      },
+    })
+    if (plan.length)
+      this.edit('Match graphics to speech', (d) => cmd.placeSpeechGraphics(d, plan, { replace: opts.replace }))
+    return plan
+  }
+
   /** Re-place one overlay that the layout check flagged (one undo step). */
   fixLayout(clipId: string) {
     this.history.apply('Fix layout', (d) => cmd.fixLayout(d, clipId))

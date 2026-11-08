@@ -1,5 +1,12 @@
 import { env } from 'cloudflare:workers'
-import { describeMotionCatalog, keepNamedLogos, motionTemplate, parseMotionParams } from '@frameloom/engine'
+import {
+  cleanGraphicPlan,
+  describeMotionCatalog,
+  keepNamedLogos,
+  motionTemplate,
+  type PlannedGraphic,
+  parseMotionParams,
+} from '@frameloom/engine'
 import { type Asset, parseProject, type TranscriptWord } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequestUrl } from '@tanstack/react-start/server'
@@ -169,6 +176,66 @@ Return {"title":"video title","scenes":[{"title":"","narration":"","visual":"","
       sc.graphic = kept ? { template: sc.graphic.template, params: kept } : null
     }
     return r
+  })
+
+// ── Graphics that follow the speech (recorded footage) ─────────────
+export const SPEECH_GRAPHICS_RULES = `You add motion graphics to a video of someone speaking, so the graphics show what they are saying at that moment.
+The transcript comes from automatic speech recognition and can mishear words, especially names. If a script is given, it is what the speaker meant: use its wording and spelling. Otherwise correct obvious mishearings from context (for example a product name heard differently each time).
+Give a line a graphic only when it describes something a template can show concretely:
+- several steps, features, benefits or tasks listed together → checklist (items in the order spoken, 2–5 words each, in the speaker's words)
+- apps or tools the speaker names → app-grid, or app-merge when they come together into one
+- a conversation or messages → chat; a booking, appointment or date → calendar; records or data being logged → sheet-row; alerts arriving → notification
+- the closing call to action (try it, sign up, follow, visit) → end-card, only at the end
+Never use a template whose content is not in the speech (no calendar without a date or booking, no chat without messages). Never invent names, numbers, dates or prices. Greetings and small talk get no graphic. A line without a graphic is better than a forced one.
+Timing: start a graphic at the start of the line that introduces it and end it when the speaker moves on (2.5–10 seconds). One graphic at a time, at least 1 second apart, and about one graphic per 8–15 seconds of speech at most.
+Do not set "accent".`
+
+export const planSpeechGraphics = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      lines: z.array(phrase).min(1).max(600),
+      total: z
+        .number()
+        .positive()
+        .max(4 * 3600),
+      script: z.string().max(12_000).optional(),
+      mock: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }): Promise<PlannedGraphic[]> => {
+    const actor = await requireEditor()
+    const said = [...data.lines.map((l) => l.t), data.script ?? ''].join(' ')
+    const user = `Video length: ${fmt(data.total)} s\nTranscript:\n${lines(data.lines)}${data.script?.trim() ? `\n\nScript (what the speaker meant to say):\n${data.script.trim()}` : ''}`
+    const ask = (nudge: string) =>
+      completeJson({
+        actor,
+        feature: 'speech-graphics',
+        task: 'speechgraphics',
+        mock: data.mock,
+        origin: origin(),
+        temperature: 0.3,
+        system: `${SPEECH_GRAPHICS_RULES}
+${describeMotionCatalog()}
+Times are seconds on the video's timeline, as in the transcript lines "[start-end] text".
+Return {"graphics":[{"start":number,"end":number,"template":"id","params":{},"quote":"the words it illustrates"}]}.`,
+        user: user + nudge,
+        schema: z.object({ graphics: z.array(z.unknown()).max(60).catch([]) }),
+      })
+    // Whatever the model did: known templates, logos only for brands actually said, inside the video, apart.
+    let plan = cleanGraphicPlan((await ask('')).graphics, data.total, said)
+    // Models sometimes answer with nothing for a perfectly usable talk: look once more.
+    const spoken = data.lines.reduce((n, l) => n + (l.e - l.s), 0)
+    if (!plan.length && spoken >= 8)
+      plan = cleanGraphicPlan(
+        (
+          await ask(
+            '\n\nLook again line by line: a sentence that lists several things, names apps, or ends with a call to action usually deserves a graphic.',
+          )
+        ).graphics,
+        data.total,
+        said,
+      )
+    return plan
   })
 
 // ── Translation ───────────────────────────────────────────────────

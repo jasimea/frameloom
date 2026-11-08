@@ -184,6 +184,26 @@ export function mockTask(system: string, user: string): unknown {
       ],
     }
   }
+  if (task === 'speechgraphics') {
+    // A checklist over the second line (in its own words), plus things the server must drop:
+    // an unknown template, a logo nobody said, and a second graphic overlapping the first.
+    const ps = parseLines(user)
+    const line = ps[1] ?? ps[0]
+    if (!line) return { graphics: [] }
+    const items = line.t
+      .split(/,| and /)
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .slice(0, 4)
+    return {
+      graphics: [
+        { start: line.s, end: line.e + 2, template: 'checklist', params: { items, accent: '#ff0000' }, quote: line.t },
+        { start: line.s + 1, end: line.e, template: 'calendar', params: {} },
+        { start: line.e + 3, end: line.e + 6, template: 'app-grid', params: { apps: ['tiktok'] } },
+        { start: 0, end: 2, template: 'not-a-template', params: {} },
+      ],
+    }
+  }
   if (task === 'translate') {
     const target = /into ([^.\n]+)\./.exec(system)?.[1]?.trim() ?? 'xx'
     const tag = target.slice(0, 2).toLowerCase()
