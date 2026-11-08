@@ -237,9 +237,18 @@ export function fitOverlay(p: Project, c: Clip) {
       const moved = avoidOverlays(p, at, obstacles)
       if (moved.x !== at.x || moved.y !== at.y) at = { ...at, ...moved }
       else {
-        // No room beside them at this size: shrink into the tallest free band.
-        r = freeBand(r, obstacles, shortEdge(p) * 0.02)
-        k = Math.min(k, (r.right - r.left) / m.w, (r.bottom - r.top) / m.h)
+        // No room beside them at this size: shrink into the free band that fits it biggest, above
+        // the captions or (in a close-up, where a face fills the middle) below them.
+        const gap = shortEdge(p) * 0.02
+        const regions = [freeBand(r, obstacles, gap)]
+        const band = captionBand(p)
+        const s = safeArea(p)
+        if (band && band.bottom + gap < s.bottom)
+          regions.push(freeBand({ ...r, top: band.bottom + gap, bottom: s.bottom }, obstacles, gap))
+        const scaleIn = (g: Region) => Math.min(k, (g.right - g.left) / m.w, (g.bottom - g.top) / m.h)
+        const clear = (g: Region) => !obstacles.some((o) => hits(fits(scaleIn(g), g), o, 0))
+        r = regions.reduce((a, b) => (clear(b) !== clear(a) ? (clear(b) ? b : a) : scaleIn(b) > scaleIn(a) ? b : a))
+        k = scaleIn(r)
         at = fits(k, r)
       }
     }
@@ -253,9 +262,9 @@ export function fitOverlay(p: Project, c: Clip) {
   const placed = placeBox(p, b)
   const obstacles = obstaclesFor(p, c)
   let at = freeSpot(p, { ...b, ...placed }, obstacles)
-  // Stickers may shrink a little to find room; titles keep their size (they are the message).
-  if (!at && c.type === 'sticker')
-    for (const k of [0.8, 0.6, 0.45]) {
+  // Stickers may shrink to find room; titles only a little (they are the message), e.g. in a close-up.
+  if (!at && (c.type === 'sticker' || c.type === 'text'))
+    for (const k of c.type === 'sticker' ? [0.8, 0.6, 0.45] : [0.85, 0.7]) {
       at = freeSpot(p, { ...b, ...placed, w: b.w * k, h: b.h * k }, obstacles)
       if (at) {
         c.transform.scale = Math.round(c.transform.scale * k * 1000) / 1000

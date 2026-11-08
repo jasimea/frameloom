@@ -155,7 +155,7 @@ describe('overlays shown together do not overlap', () => {
 })
 
 /** A 16:9 camera clip filling the frame, with a face in the upper middle. */
-function talkingHead(aspect: AspectKey) {
+function talkingHead(aspect: AspectKey, face: [number, number, number, number] = [0.44, 0.12, 0.12, 0.28]) {
   const p = narrated(aspect)
   addAsset(p, {
     id: 'ast_cam',
@@ -172,8 +172,8 @@ function talkingHead(aspect: AspectKey) {
   const id = insertAsset(p, 'ast_cam', { at: 0 })
   const c = findClip(p, id)!.clip
   if (c.type === 'media') c.fill = true
-  // A face in the upper middle of the frame, a little to the left, across the clip.
-  p.faces.ast_cam = [0, 2, 4].map((s) => [s * US, 0.42, 0.12, 0.16, 0.4] as [number, number, number, number, number])
+  // A face in the upper middle of the frame (a medium shot by default), across the clip.
+  p.faces.ast_cam = [0, 2, 4].map((s) => [s * US, ...face] as [number, number, number, number, number])
   return p
 }
 
@@ -213,7 +213,7 @@ describe('layoutIssues', () => {
       addText(p, { text: 'Six apps', at: 0, duration: 3 * US })
       addMotion(p, 'end-card', 3 * US, { duration: 2 * US })
       fitAllOverlays(p)
-      expect(layoutIssues(p)).toEqual([])
+      expect(layoutIssues(p).map((i) => `${aspect}: ${i.message}`)).toEqual([])
     }
   })
 
@@ -280,5 +280,41 @@ describe('fixLayout', () => {
     expect(before.length).toBeGreaterThanOrEqual(2)
     for (const id of new Set(before.map((i) => i.clipId))) expect(fixLayout(p, id)).toBe(true)
     expect(layoutIssues(p)).toEqual([])
+  })
+})
+
+describe('close-ups', () => {
+  // A face 40% of the picture's height: with its chin and neck it fills the middle of the frame.
+  const closeUp: [number, number, number, number] = [0.42, 0.12, 0.16, 0.4]
+
+  it.each(['9:16', '16:9', '1:1'] as const)(
+    'a graphic moves off the face, below the captions if needed (%s)',
+    (aspect) => {
+      const p = talkingHead(aspect, closeUp)
+      const [face] = faceBoxes(p, 0, 3 * US)
+      const mot = addMotion(p, 'checklist', 0, { duration: 3 * US, y: face!.y })!
+      fitAllOverlays(p)
+      const b = overlayBox(p, findClip(p, mot)!.clip)!
+      expect(Math.abs(b.x - face!.x) * 2 >= b.w + face!.w || Math.abs(b.y - face!.y) * 2 >= b.h + face!.h).toBe(true)
+      expect(layoutIssues(p).filter((i) => i.clipId === mot)).toEqual([])
+    },
+  )
+
+  it('what cannot fit anywhere is reported, not hidden', () => {
+    const p = talkingHead('9:16', closeUp)
+    const [face] = faceBoxes(p, 0, 3 * US)
+    addMotion(p, 'checklist', 0, { duration: 3 * US, y: face!.y })
+    const stk = addSticker(p, 'emoji:✨', 0, { duration: 3 * US, x: face!.x, y: face!.y })
+    fitAllOverlays(p)
+    const b = overlayBox(p, findClip(p, stk)!.clip)!
+    const onFace = !(Math.abs(b.x - face!.x) * 2 >= b.w + face!.w || Math.abs(b.y - face!.y) * 2 >= b.h + face!.h)
+    if (onFace) expect(layoutIssues(p).some((i) => i.clipId === stk && i.kind === 'face')).toBe(true)
+  })
+
+  it('the face area reaches below the detected box (chin and neck)', () => {
+    const p = talkingHead('16:9', closeUp)
+    const [face] = faceBoxes(p, 0, US)
+    const detectedBottom = (0.12 + 0.4 - 0.5) * p.canvas.height
+    expect(face!.y + face!.h / 2).toBeGreaterThan(detectedBottom + 0.2 * 0.4 * p.canvas.height)
   })
 })

@@ -11,8 +11,16 @@ export interface FaceBox {
   h: number
 }
 
-/** Extra room around a face (fraction of its size), so graphics don't sit right against it. */
-const PAD = 0.15
+/**
+ * Extra room around a detected face (fractions of its size). Face detectors box the eyes-to-mouth
+ * area, so the chin and neck lie below it: graphics must clear those too. The sides and top get
+ * room for hair and small head movements.
+ */
+const PAD_SIDE = 0.2
+const PAD_TOP = 0.25
+const PAD_BOTTOM = 0.6
+/** Faces are sampled about once a second: look this far either side so movement between samples counts. */
+const SAMPLE_REACH = 1_000_000
 
 /**
  * Where faces are on the canvas during [start, end): one box per visible clip that has detected
@@ -48,8 +56,8 @@ function clipFaces(
   to: number,
   size: { w: number; h: number },
 ): FaceBox | null {
-  const s0 = sourceTimeAt(clip, from) - 600_000
-  const s1 = sourceTimeAt(clip, to) + 600_000
+  const s0 = sourceTimeAt(clip, from) - SAMPLE_REACH
+  const s1 = sourceTimeAt(clip, to) + SAMPLE_REACH
   let use = samples.filter(([t]) => t >= s0 && t <= s1)
   if (!use.length) {
     // Between samples: the nearest one.
@@ -64,12 +72,11 @@ function clipFaces(
     const rel = Math.min(Math.max(0, (src - clip.inPoint) / clip.speed), clip.duration)
     const tf = keyedTransform(clip.transform, clip.keyframes, rel)
     const k = tf.scale
-    const pw = fw * PAD
-    const ph = fh * PAD
+    const pw = fw * PAD_SIDE
     const x0 = tf.x + (fx - pw - 0.5) * size.w * k
     const x1 = tf.x + (fx + fw + pw - 0.5) * size.w * k
-    const y0 = tf.y + (fy - ph - 0.5) * size.h * k
-    const y1 = tf.y + (fy + fh + ph - 0.5) * size.h * k
+    const y0 = tf.y + (fy - fh * PAD_TOP - 0.5) * size.h * k
+    const y1 = tf.y + (fy + fh + fh * PAD_BOTTOM - 0.5) * size.h * k
     l = Math.min(l, x0)
     r = Math.max(r, x1)
     t = Math.min(t, y0)
