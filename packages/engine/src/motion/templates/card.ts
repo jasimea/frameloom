@@ -118,7 +118,7 @@ function columnsOf(blocks: Block[], layout: Params['layout']): Block[][] {
   if (blocks.slice(0, k).every(leads)) {
     // All the icons first: the rest go under them in turn (label 1 under icon 1, …).
     const cols = blocks.slice(0, k).map((b) => [b])
-    blocks.slice(k).forEach((b, m) => cols[m % k]!.push(b))
+    for (const [m, b] of blocks.slice(k).entries()) cols[m % k]!.push(b)
     return cols
   }
   const out: Block[][] = []
@@ -193,7 +193,7 @@ function drawBlock(env: MotionEnv, pr: Params, c: Cell, ink: string, sub: string
       if (ls.length > room) ls = wrap(ctx, b.text, w, room)
       ctx.fillStyle = heading ? ink : sub
       const step = h / Math.max(1, ls.length)
-      ls.forEach((l, i) => ctx.fillText(l, tx, y + step * (i + 0.5)))
+      for (const [i, l] of ls.entries()) ctx.fillText(l, tx, y + step * (i + 0.5))
       return
     }
     case 'list': {

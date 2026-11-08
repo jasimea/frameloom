@@ -55,6 +55,6 @@ export const stat: MotionTemplate<Params> = {
     ctx.fillStyle = '#374151'
     ctx.font = font(600, s * 0.046, env.body)
     const lines = wrap(ctx, pr.label, w - s * 0.12, 2)
-    lines.forEach((l, i) => ctx.fillText(l, 0, y + s * 0.03 + i * s * 0.058))
+    for (const [i, l] of lines.entries()) ctx.fillText(l, 0, y + s * 0.03 + i * s * 0.058)
   },
 }
