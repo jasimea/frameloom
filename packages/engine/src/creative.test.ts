@@ -22,7 +22,7 @@ import {
 } from './creative'
 import { History } from './history'
 import { animAt, filterCss, keyedTransform, keyValue, splitKeyframes } from './looks'
-import { frameRequests, renderPlan } from './render'
+import { frameRequests, renderPlan, upcomingRequests } from './render'
 import { toSubtitles } from './subtitles'
 import { findClip } from './timeline'
 import { buildCaptions } from './transcript'
@@ -232,14 +232,27 @@ describe('transitions', () => {
     expect(renderPlan(h.doc, cut + 600_000)[0]!.kind).toBe('clip')
   })
 
-  it('holds frames when both sides come from the same file (split clip)', () => {
+  it('plays real frames on both sides when they come from the same file (split clip)', () => {
     const h = setup()
     const a = h.apply('a', (d) => insertAsset(d, 'a'))
     const [right] = h.apply('split', (d) => splitAt(d, 4 * US, [a]))
     h.apply('t', (d) => setTransition(d, right!, { kind: 'circle', duration: US }))
+    // Each clip has its own decoder now, so the left clip keeps playing past the cut.
     const reqs = frameRequests(h.doc, 4 * US + 100_000)
-    expect(reqs.map((r) => r.hold)).toEqual([true, false])
-    expect(reqs[0]!.sourceUs).toBeLessThan(4 * US)
+    expect(reqs.map((r) => r.hold)).toEqual([false, false])
+    expect(reqs[0]!.sourceUs).toBe(4 * US + 100_000)
+  })
+
+  it('lists the frames of a clip about to appear (so playback can decode them early)', () => {
+    const h = setup()
+    const a = h.apply('a', (d) => insertAsset(d, 'a'))
+    const [right] = h.apply('split', (d) => splitAt(d, 4 * US, [a]))
+    h.apply('t', (d) => setTransition(d, right!, { kind: 'dissolve', duration: US }))
+    // The right clip shows from 3.5 s (half the transition before the cut).
+    expect(upcomingRequests(h.doc, 2 * US, US)).toEqual([])
+    const soon = upcomingRequests(h.doc, 3 * US, US)
+    expect(soon.map((r) => [r.clip.id, r.sourceUs])).toEqual([[right, 3.5 * US]])
+    expect(upcomingRequests(h.doc, 3.6 * US, US)).toEqual([])
   })
 })
 

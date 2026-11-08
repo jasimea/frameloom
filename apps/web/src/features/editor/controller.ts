@@ -198,11 +198,12 @@ export class EditorController {
     const samples: [number, number, number, number, number][] = []
     for (let i = 0; i < n; i++) {
       const src = Math.round((a.duration * (i + 0.5)) / n)
-      const frame = await this.frames.get(a, src).catch(() => null)
+      const frame = await this.frames.sample(a, src).catch(() => null)
       if (!frame) continue
       for (const [x, y, w, h] of await detectFaces(frame.image, frame.width, frame.height))
         samples.push([src, x, y, w, h])
     }
+    this.frames.endSampling(assetId)
     return samples
   }
 

@@ -90,21 +90,24 @@ function transitionSpan(prev: { duration: number }, next: { duration: number }, 
   return Math.max(1, Math.min(tr.duration, prev.duration, next.duration))
 }
 
-/** Frame request for a clip outside (or inside) its own range: real frames when possible, else a held still. */
-function requestFor(p: Project, clip: MediaClip, t: number, partner: MediaClip | null): FrameRequest {
+/**
+ * Frame request for a clip outside (or inside) its own range. Transitions read real frames past a
+ * clip's ends (its "handles") when the file has them, else a held still. Every clip has its own
+ * decoder, so this works even when both sides of a cut come from the same recording.
+ */
+function requestFor(p: Project, clip: MediaClip, t: number): FrameRequest {
   const end = clipEnd(clip)
   if (t >= clip.start && t < end) return { clip, sourceUs: sourceTimeAt(clip, t), hold: false }
   const asset = p.assets[clip.assetId]
   if (!asset || asset.kind === 'image') return { clip, sourceUs: 0, hold: false }
-  const shared = partner?.type === 'media' && partner.assetId === clip.assetId
   const f = frameUs(p.canvas.fps)
   if (t >= end) {
     const src = Math.round(clip.inPoint + (t - clip.start) * clip.speed)
-    if (!shared && src < asset.duration - f) return { clip, sourceUs: src, hold: false }
+    if (src < asset.duration - f) return { clip, sourceUs: src, hold: false }
     return { clip, sourceUs: Math.max(0, sourceTimeAt(clip, end - f)), hold: true }
   }
   const src = Math.round(clip.inPoint - (clip.start - t) * clip.speed)
-  if (!shared && src >= 0) return { clip, sourceUs: src, hold: false }
+  if (src >= 0) return { clip, sourceUs: src, hold: false }
   return { clip, sourceUs: clip.inPoint, hold: true }
 }
 
@@ -127,8 +130,8 @@ export function renderPlan(p: Project, t: number, opts: { skipCaptions?: boolean
         if (t < clip.start + d / 2) {
           out.push({
             kind: 'transition',
-            a: requestFor(p, prev, t, clip),
-            b: requestFor(p, clip, t, prev),
+            a: requestFor(p, prev, t),
+            b: requestFor(p, clip, t),
             transition: clip.transition,
             progress: clamp01((t - (clip.start - d / 2)) / d),
           })
@@ -142,15 +145,15 @@ export function renderPlan(p: Project, t: number, opts: { skipCaptions?: boolean
         if (t >= next.start - d / 2) {
           out.push({
             kind: 'transition',
-            a: requestFor(p, clip, t, next),
-            b: requestFor(p, next, t, clip),
+            a: requestFor(p, clip, t),
+            b: requestFor(p, next, t),
             transition: next.transition,
             progress: clamp01((t - (next.start - d / 2)) / d),
           })
           continue
         }
       }
-      out.push({ kind: 'clip', clip, req: requestFor(p, clip, t, null) })
+      out.push({ kind: 'clip', clip, req: requestFor(p, clip, t) })
     }
   }
   return out
@@ -165,6 +168,30 @@ export function frameRequests(p: Project, t: number, opts: { skipCaptions?: bool
     else if (item.clip.type === 'motion')
       // Logos a motion graphic draws: requested like still images, so every renderer loads them.
       for (const id of motionAssetIds(item.clip)) out.push({ clip: imageClip(id), sourceUs: 0, hold: false })
+  }
+  return out
+}
+
+/**
+ * Frames that will be needed soon but aren't drawn yet: for each media clip (or transition) that
+ * comes into view within `aheadUs`, the request at the moment it appears. The player decodes these
+ * early so cuts and transitions don't stall.
+ */
+export function upcomingRequests(p: Project, t: number, aheadUs: number): FrameRequest[] {
+  const now = new Set(frameRequests(p, t).map(requestKey))
+  const out: FrameRequest[] = []
+  for (const track of p.tracks) {
+    if (track.kind === 'audio' || track.hidden) continue
+    for (const clip of track.clips) {
+      if (clip.type !== 'media') continue
+      // When the clip first shows: half a transition before its start, if it has one.
+      const prev = clip.transition ? previousAdjacent(p, track, clip) : null
+      const lead = prev?.type === 'media' && clip.transition ? transitionSpan(prev, clip, clip.transition) / 2 : 0
+      const appears = clip.start - lead
+      if (appears <= t || appears > t + aheadUs) continue
+      for (const r of frameRequests(p, appears))
+        if (r.clip.id === clip.id || r.hold) if (!now.has(requestKey(r))) out.push(r)
+    }
   }
   return out
 }
@@ -346,7 +373,7 @@ function drawMediaClip(ctx: Ctx2D, env: Env, clip: MediaClip, req: FrameRequest)
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.globalCompositeOperation = clip.blend === 'normal' ? 'source-over' : clip.blend
-  ctx.drawImage(L, 0, 0)
+  ctx.drawImage(L.canvas, 0, 0)
   ctx.restore()
 }
 
@@ -406,7 +433,17 @@ function renderMediaLayer(env: Env, clip: MediaClip, req: FrameRequest, name: st
   const sec = (env.t - clip.start) / 1e6
   for (const fx of clip.effects) if (fx.intensity > 0) postEffect(lc, L, env, g, fx.kind, fx.intensity, sec)
   if (clip.mask) applyMask(lc, env, g, clip.mask)
-  return L
+  return { canvas: L, g }
+}
+
+/** A clip's on-screen bounds in output pixels (axis-aligned, rotation included). */
+function screenBox(env: Env, g: Geom) {
+  const a = ((g.rot || 0) * Math.PI) / 180
+  const hw = (g.w * g.scale) / 2
+  const hh = (g.h * g.scale) / 2
+  const ex = Math.abs(hw * Math.cos(a)) + Math.abs(hh * Math.sin(a))
+  const ey = Math.abs(hw * Math.sin(a)) + Math.abs(hh * Math.cos(a))
+  return { x: (g.cx - ex) * env.kx, y: (g.cy - ey) * env.ky, w: 2 * ex * env.kx, h: 2 * ey * env.ky }
 }
 
 /** Clip drawing to the clip's on-screen box, then work in output pixels. */
@@ -432,16 +469,19 @@ function postEffect(
 ) {
   const { W, H } = env
   switch (kind) {
-    case 'vignette':
-      inBox(c, env, g, () => {
-        const grad = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.hypot(W, H) * 0.55)
-        grad.addColorStop(0, 'rgba(0,0,0,0)')
-        grad.addColorStop(1, `rgba(0,0,0,${(0.9 * i).toFixed(3)})`)
-        c.globalCompositeOperation = 'source-atop'
-        c.fillStyle = grad
-        c.fillRect(0, 0, W, H)
-      })
+    case 'vignette': {
+      // Shaped to the clip's own picture (not the whole frame), so it shows on letterboxed clips.
+      c.save()
+      place(c, env, g)
+      const grad = c.createRadialGradient(0, 0, Math.min(g.w, g.h) * 0.25, 0, 0, Math.hypot(g.w, g.h) * 0.55)
+      grad.addColorStop(0, 'rgba(0,0,0,0)')
+      grad.addColorStop(1, `rgba(0,0,0,${(0.9 * i).toFixed(3)})`)
+      c.globalCompositeOperation = 'source-atop'
+      c.fillStyle = grad
+      c.fillRect(-g.w / 2, -g.h / 2, g.w, g.h)
+      c.restore()
       break
+    }
     case 'grain':
       inBox(c, env, g, () => {
         const pat = c.createPattern(grain(), 'repeat')!
@@ -494,17 +534,17 @@ function postEffect(
       break
     }
     case 'mirror': {
+      // The left half of the clip's picture, reflected onto its right half.
       const { canvas: S, ctx: s } = layer('fx-copy', W, H)
       s.drawImage(L, 0, 0)
       c.save()
-      c.setTransform(1, 0, 0, 1, 0, 0)
-      c.globalAlpha = i
+      place(c, env, g)
+      const M = c.getTransform()
       c.beginPath()
-      c.rect(W / 2, 0, W / 2, H)
+      c.rect(0, -g.h / 2, g.w / 2, g.h)
       c.clip()
-      c.clearRect(W / 2, 0, W / 2, H)
-      c.translate(W, 0)
-      c.scale(-1, 1)
+      c.setTransform(M.multiply(new DOMMatrix([-1, 0, 0, 1, 0, 0])).multiply(M.inverse()))
+      c.globalAlpha = i
       c.drawImage(S, 0, 0)
       c.restore()
       break
@@ -522,12 +562,14 @@ function postEffect(
       break
     }
     case 'letterbox': {
-      const bar = H * 0.12 * i
+      // Cinema bars across the clip's own picture.
+      const bar = g.h * 0.12 * i
       c.save()
-      c.setTransform(1, 0, 0, 1, 0, 0)
+      place(c, env, g)
+      c.globalCompositeOperation = 'source-atop'
       c.fillStyle = '#000000'
-      c.fillRect(0, 0, W, bar)
-      c.fillRect(0, H - bar, W, bar)
+      c.fillRect(-g.w / 2, -g.h / 2, g.w, bar)
+      c.fillRect(-g.w / 2, g.h / 2 - bar, g.w, bar)
       c.restore()
       break
     }
@@ -608,16 +650,27 @@ function applyMask(c: OffscreenCanvasRenderingContext2D, env: Env, g: Geom, mask
 
 // ── Transitions ──────────────────────────────────────────────────
 function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 'transition' }>) {
-  const alphaOf = (_c: MediaClip) => 1
   if (!canLayer()) {
     // No offscreen canvases (e.g. very old browsers): hard cut at the midpoint.
     const r = item.progress < 0.5 ? item.a : item.b
-    renderMedia(ctx, env, r.clip, r, alphaOf(r.clip))
+    renderMedia(ctx, env, r.clip, r, 1)
     return
   }
-  const A = renderMediaLayer(env, item.a.clip, item.a, 'tr-a', alphaOf(item.a.clip))
-  const B = renderMediaLayer(env, item.b.clip, item.b, 'tr-b', alphaOf(item.b.clip))
-  const { W, H } = env
+  const LA = renderMediaLayer(env, item.a.clip, item.a, 'tr-a', 1)
+  const LB = renderMediaLayer(env, item.b.clip, item.b, 'tr-b', 1)
+  const A = LA?.canvas ?? null
+  const B = LB?.canvas ?? null
+  // Wipes, slides and reveals run across the pictures themselves, not the whole frame: a landscape
+  // clip in a vertical project would otherwise spend most of the move inside the black bars.
+  const boxes = [LA, LB].filter((l) => !!l).map((l) => screenBox(env, l.g))
+  const x0 = Math.max(0, Math.min(...boxes.map((r) => r.x), env.W))
+  const y0 = Math.max(0, Math.min(...boxes.map((r) => r.y), env.H))
+  const x1 = Math.min(env.W, Math.max(...boxes.map((r) => r.x + r.w), 0))
+  const y1 = Math.min(env.H, Math.max(...boxes.map((r) => r.y + r.h), 0))
+  const R =
+    boxes.length && x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: env.W, h: env.H }
+  const cx = R.x + R.w / 2
+  const cy = R.y + R.h / 2
   const p = item.progress
   const e = smoothstep(p)
   ctx.save()
@@ -630,10 +683,19 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
     ctx.save()
     ctx.globalAlpha = o.alpha ?? 1
     if (o.filter) ctx.filter = o.filter
-    ctx.translate(W / 2 + (o.dx ?? 0), H / 2 + (o.dy ?? 0))
+    ctx.translate(cx + (o.dx ?? 0), cy + (o.dy ?? 0))
     if (o.rot) ctx.rotate((o.rot * Math.PI) / 180)
     if (o.scale && o.scale !== 1) ctx.scale(o.scale, o.scale)
-    ctx.drawImage(img, -W / 2, -H / 2)
+    ctx.drawImage(img, -cx, -cy)
+    ctx.restore()
+  }
+  /** Moving pictures stay inside the picture area. */
+  const within = (fn: () => void) => {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(R.x, R.y, R.w, R.h)
+    ctx.clip()
+    fn()
     ctx.restore()
   }
   const reveal = (path: Path2D) => {
@@ -654,10 +716,15 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
       c.globalCompositeOperation = 'source-atop'
       c.globalAlpha = k
       c.fillStyle = color
-      c.fillRect(0, 0, W, H)
+      c.fillRect(0, 0, env.W, env.H)
       c.restore()
     }
     draw(img)
+  }
+  const rect = (x: number, y: number, w: number, h: number) => {
+    const r = new Path2D()
+    r.rect(x, y, w, h)
+    return r
   }
   switch (item.transition.kind) {
     case 'dissolve':
@@ -670,51 +737,52 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
     case 'dip-white':
       dip('#ffffff')
       break
-    case 'wipe-left': {
+    case 'wipe-left':
       draw(A)
-      const r = new Path2D()
-      r.rect(W * (1 - e), 0, W * e + 1, H)
-      reveal(r)
+      reveal(rect(R.x + R.w * (1 - e), R.y, R.w * e + 1, R.h))
       break
-    }
-    case 'wipe-right': {
+    case 'wipe-right':
       draw(A)
-      const r = new Path2D()
-      r.rect(0, 0, W * e, H)
-      reveal(r)
+      reveal(rect(R.x, R.y, R.w * e, R.h))
       break
-    }
-    case 'wipe-up': {
+    case 'wipe-up':
       draw(A)
-      const r = new Path2D()
-      r.rect(0, H * (1 - e), W, H * e + 1)
-      reveal(r)
+      reveal(rect(R.x, R.y + R.h * (1 - e), R.w, R.h * e + 1))
       break
-    }
     case 'slide-left':
-      draw(A, { dx: -W * e * 0.3, alpha: 1 - e * 0.4 })
-      draw(B, { dx: W * (1 - e) })
+      within(() => {
+        draw(A, { dx: -R.w * e * 0.3, alpha: 1 - e * 0.4 })
+        draw(B, { dx: R.w * (1 - e) })
+      })
       break
     case 'slide-right':
-      draw(A, { dx: W * e * 0.3, alpha: 1 - e * 0.4 })
-      draw(B, { dx: -W * (1 - e) })
+      within(() => {
+        draw(A, { dx: R.w * e * 0.3, alpha: 1 - e * 0.4 })
+        draw(B, { dx: -R.w * (1 - e) })
+      })
       break
     case 'push-up':
-      draw(A, { dy: -H * e })
-      draw(B, { dy: H * (1 - e) })
+      within(() => {
+        draw(A, { dy: -R.h * e })
+        draw(B, { dy: R.h * (1 - e) })
+      })
       break
     case 'zoom-in':
-      draw(A, { scale: 1 + 0.6 * e, alpha: 1 - e })
-      draw(B, { scale: 0.7 + 0.3 * e, alpha: e })
+      within(() => {
+        draw(A, { scale: 1 + 0.6 * e, alpha: 1 - e })
+        draw(B, { scale: 0.7 + 0.3 * e, alpha: e })
+      })
       break
     case 'zoom-out':
-      draw(A, { scale: 1 - 0.3 * e, alpha: 1 - e })
-      draw(B, { scale: 1.4 - 0.4 * e, alpha: e })
+      within(() => {
+        draw(A, { scale: 1 - 0.3 * e, alpha: 1 - e })
+        draw(B, { scale: 1.4 - 0.4 * e, alpha: e })
+      })
       break
     case 'circle': {
       draw(A)
       const r = new Path2D()
-      r.arc(W / 2, H / 2, (Math.hypot(W, H) / 2) * e, 0, Math.PI * 2)
+      r.arc(cx, cy, (Math.hypot(R.w, R.h) / 2) * e, 0, Math.PI * 2)
       reveal(r)
       break
     }

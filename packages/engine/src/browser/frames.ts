@@ -1,5 +1,5 @@
 import type { Asset, Background, MediaClip } from '@frameloom/schema'
-import type { CanvasSink as CanvasSinkT, Input, WrappedCanvas } from 'mediabunny'
+import type { CanvasSink as CanvasSinkT, Input, InputVideoTrack, WrappedCanvas } from 'mediabunny'
 import { CanvasSink } from 'mediabunny'
 import { LruBudget } from '../lru'
 import type { FrameImage } from '../render'
@@ -85,6 +85,12 @@ class VideoReader {
   private generation = 0
   private ended = false
   private ring: OffscreenCanvas[] = []
+  private track: InputVideoTrack | null = null
+  /** The (re)start in progress, and where the latest request wants to be. */
+  private starting: Promise<void> | null = null
+  private target = 0
+  private failures = 0
+  private failedAt = 0
   private ringAt = 0
   firstTimestamp = 0
   width = 0
@@ -108,7 +114,12 @@ class VideoReader {
     this.width = Math.round(track.displayWidth * scale)
     this.height = Math.round(track.displayHeight * scale)
     this.firstTimestamp = await this.input.getFirstTimestamp([track])
-    this.sink = new CanvasSink(track, { width: this.width, height: this.height, fit: 'fill', poolSize: AHEAD + 3 })
+    this.track = track
+    this.sink = this.newSink()
+  }
+
+  private newSink() {
+    return new CanvasSink(this.track!, { width: this.width, height: this.height, fit: 'fill', poolSize: AHEAD + 3 })
   }
 
   /** Wrap a decoded canvas, running the processor into our own ring of canvases when set. */
@@ -128,23 +139,40 @@ class VideoReader {
   /** Synchronous: best frame for `sec` that is already decoded. Starts background work as needed. */
   peek(sec: number): FrameImage | null {
     const t = sec + this.firstTimestamp
-    if (this.sink && this.needsRestart(t)) void this.restart(t)
+    if (this.sink && this.needsRestart(t)) void this.seekTo(t)
     while (this.queue.length && this.queue[0]!.timestamp <= t + EPS) this.current = this.queue.shift()!
-    if (!this.pumping) void this.pump()
+    if (!this.pumping && !this.starting) void this.pump()
     return this.current ? this.frameOf(this.current) : null
+  }
+
+  /** Start decoding at `sec` ahead of time (before the clip shows), once. */
+  warm(sec: number) {
+    if (!this.sink) {
+      void this.ready.then(() => this.warm(sec)).catch(() => {})
+      return
+    }
+    if (!this.iter && !this.starting) void this.seekTo(sec + this.firstTimestamp).then(() => this.pump())
   }
 
   /** Async: exact frame for `sec` (used for seeking and export). */
   async get(sec: number): Promise<FrameImage | null> {
     await this.ready
     const t = sec + this.firstTimestamp
-    if (this.needsRestart(t)) await this.restart(t)
+    if (this.starting) await this.starting
+    if (this.needsRestart(t)) await this.seekTo(t, true)
+    if (!this.iter) return this.current ? this.frameOf(this.current) : null
     // Advance until the next frame would be after t.
     for (;;) {
       while (this.queue.length && this.queue[0]!.timestamp <= t + EPS) this.current = this.queue.shift()!
       if (this.queue.length || this.ended) break
       const gen = this.generation
-      const next = await this.iter!.next()
+      let next: IteratorResult<WrappedCanvas, void>
+      try {
+        next = await this.iter!.next()
+      } catch (e) {
+        this.broke(e)
+        break
+      }
       if (gen !== this.generation) continue
       if (next.done) {
         this.ended = true
@@ -158,6 +186,13 @@ class VideoReader {
   }
 
   private needsRestart(t: number) {
+    if (this.starting) {
+      // Already starting: only a big jump changes where it should go.
+      if (Math.abs(t - this.target) > 1.0) this.target = t
+      return false
+    }
+    // After a decoder error, wait a moment before trying again (and give up after a few tries).
+    if (this.failures && (this.failures >= 4 || performance.now() - this.failedAt < 400)) return false
     if (!this.iter) return true
     if (this.current && t < this.current.timestamp - EPS) return true
     const last = this.queue.at(-1) ?? this.current
@@ -165,11 +200,46 @@ class VideoReader {
     return false
   }
 
+  /**
+   * Move the decoder to `t`. Only one start runs at a time; if requests moved on meanwhile, it
+   * follows the latest one. `force` (exact seeks) always lands on `t`.
+   */
+  private seekTo(t: number, force = false): Promise<void> {
+    this.target = t
+    if (this.starting && !force) return this.starting
+    const run = (async () => {
+      if (this.starting) await this.starting.catch(() => {})
+      let at: number
+      do {
+        at = force ? t : this.target
+        await this.restart(at)
+      } while (!force && Math.abs(this.target - at) > 1.0)
+    })()
+      .catch((e) => this.broke(e))
+      .finally(() => {
+        if (this.starting === run) this.starting = null
+      })
+    this.starting = run
+    return run
+  }
+
+  /** A decoder error: drop this decoder and make a fresh one for the next attempt. */
+  private broke(e: unknown) {
+    this.failures++
+    this.failedAt = performance.now()
+    this.generation++
+    void this.iter?.return?.()?.catch(() => {})
+    this.iter = null
+    this.queue = []
+    if (this.track) this.sink = this.newSink()
+    if (this.failures === 1) console.warn('Video decoder error; retrying with a new decoder.', e)
+  }
+
   private async restart(t: number) {
     await this.ready
     this.generation++
     const gen = this.generation
-    void this.iter?.return?.()
+    void this.iter?.return?.()?.catch(() => {})
     this.queue = []
     this.ended = false
     this.iter = this.sink!.canvases(t)
@@ -180,6 +250,7 @@ class VideoReader {
     const e = w ? await this.entry(w) : null
     if (gen !== this.generation) return
     this.current = e
+    this.failures = 0
   }
 
   private async pump() {
@@ -198,8 +269,9 @@ class VideoReader {
         if (gen !== this.generation) continue
         this.queue.push(e)
       }
-    } catch {
-      // Decoder errors surface as missing frames; preview keeps the last good one.
+    } catch (e) {
+      // Preview keeps showing the last good frame while a fresh decoder takes over.
+      this.broke(e)
     } finally {
       this.pumping = false
     }
@@ -281,8 +353,12 @@ export class FrameStore {
     return k ? `${asset.id}|${k}` : asset.id
   }
 
+  /**
+   * The decoder for a clip. Each clip gets its own, so two clips cut from one recording (or a
+   * transition between them) never make one decoder jump back and forth.
+   */
   private reader(asset: Asset, clip?: MediaClip | null, suffix = '') {
-    const key = this.key(asset, clip) + suffix
+    const key = this.key(asset, clip) + (clip && !suffix ? `#${clip.id}` : suffix)
     let r = this.videos.get(key)
     if (!r) {
       r = new VideoReader(this.resolve, asset, this.maxSize, this.processor(clip?.background))
@@ -362,6 +438,31 @@ export class FrameStore {
       return v instanceof Promise ? null : v
     }
     return this.reader(asset, clip).peek(sourceUs / 1e6)
+  }
+
+  /** Begin decoding a frame that will be needed soon (playback calls this ahead of cuts). */
+  warm = (asset: Asset | undefined, clip: MediaClip, sourceUs: number, hold = false) => {
+    if (!asset) return
+    if (asset.kind === 'image') return void this.image(asset, clip)
+    if (!asset.hasVideo) return
+    if (hold) return void this.still(asset, clip, sourceUs)
+    this.reader(asset, clip).warm(sourceUs / 1e6)
+  }
+
+  /**
+   * Frames for analysis (face detection and the like) on a decoder of their own, so a scan never
+   * moves the one playback is reading from. Call `endSampling` when done.
+   */
+  async sample(asset: Asset, sourceUs: number): Promise<FrameImage | null> {
+    if (asset.kind === 'image') return (await this.image(asset)) ?? null
+    if (!asset.hasVideo) return null
+    return this.reader(asset, null, '#sample').get(sourceUs / 1e6)
+  }
+
+  endSampling(assetId: string) {
+    const k = `${assetId}#sample`
+    this.videos.get(k)?.dispose()
+    this.videos.delete(k)
   }
 
   /** Exact frame (awaits decoding). */
