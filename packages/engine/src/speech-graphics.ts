@@ -1,7 +1,14 @@
 import type { Project } from '@frameloom/schema'
 import { deleteClips } from './commands'
 import { addMotion } from './creative'
-import { isFullFrame, keepNamedLogos, type MotionParams, motionTemplate, parseMotionParams } from './motion'
+import {
+  figuresGrounded,
+  isFullFrame,
+  keepNamedLogos,
+  type MotionParams,
+  motionTemplate,
+  parseMotionParams,
+} from './motion'
 import { groupPhrases, timelineWords } from './transcript'
 
 /**
@@ -42,7 +49,8 @@ const GAP_SEC = 0.5
 
 /**
  * Make a model's plan safe to place, whatever it returned: known templates only, params filled from
- * defaults, brand logos only for brands that are actually said (`said`), no colours from the model,
+ * defaults, brand logos only for brands that are actually said (`said`), figures only when said, no
+ * colours from the model,
  * inside the video, 2–10 s long, one graphic at a time, at most one full-screen card.
  */
 export function cleanGraphicPlan(plan: readonly unknown[], totalSec: number, said: string): PlannedGraphic[] {
@@ -62,6 +70,8 @@ export function cleanGraphicPlan(plan: readonly unknown[], totalSec: number, sai
     >
     const params = keepNamedLogos(template, parseMotionParams(template, raw), said)
     if (!params) continue
+    // A figure nobody said is not shown.
+    if (!figuresGrounded(template, params, said)) continue
     const isFull = isFullFrame({ template })
     if (isFull && full) continue
     const start = Math.max(0, Math.min(g.start, totalSec - MIN_SEC))

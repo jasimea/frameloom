@@ -2,6 +2,8 @@ import { env } from 'cloudflare:workers'
 import {
   cleanGraphicPlan,
   describeMotionCatalog,
+  figuresGrounded,
+  GRAPHIC_CHOICE_RULES,
   keepNamedLogos,
   motionTemplate,
   type PlannedGraphic,
@@ -158,7 +160,8 @@ export const writeScript = createServerFn({ method: 'POST' })
       system: `You write scripts for short social videos. Write a ${data.seconds}-second video as 3–8 scenes.
 Each scene: an on-screen title (max 6 words, may be empty), the narration (spoken, ~2.5 words per second of the scene), a visual (2–4 search keywords for footage) and its length in seconds. Scene lengths add up to about ${data.seconds}.
 Open with a hook; end with a clear call to action.
-Motion graphics: give a scene one only when its narration shows something a template depicts (a conversation, a booking or appointment, records being logged, a list of benefits or steps, alerts arriving, apps or tools the script names, the closing call to action). Otherwise use null: a scene without a graphic is better than a forced one. Fill params with the script's own details, copying times, dates, names and prices exactly as written. Use logo slugs only for apps or brands the request or script actually names; otherwise leave logo fields empty. Do not set "accent". Don't repeat a template in consecutive scenes.
+Motion graphics: give a scene one when its narration has something to show; otherwise null. A scene's graphic shows only what that scene's own narration says (a figure goes with the scene that says it). ${GRAPHIC_CHOICE_RULES}
+Fill params with the script's own details, copying times, dates, names and prices exactly as written. Use logo slugs only for apps or brands the request or script actually names; otherwise leave logo fields empty. Do not set "accent". Don't repeat a template in consecutive scenes.
 ${describeMotionCatalog()}
 If the request includes a brand voice, write in it.
 Return {"title":"video title","scenes":[{"title":"","narration":"","visual":"","seconds":number,"graphic":{"template":"id","params":{}} or null}]}.`,
@@ -173,7 +176,9 @@ Return {"title":"video title","scenes":[{"title":"","narration":"","visual":"","
       if (!sc.graphic) continue
       const { accent: _accent, ...params } = sc.graphic.params
       const kept = keepNamedLogos(sc.graphic.template, params, said)
-      sc.graphic = kept ? { template: sc.graphic.template, params: kept } : null
+      // Figures only when the request or this scene states them (no invented numbers).
+      const grounded = kept && figuresGrounded(sc.graphic.template, kept, `${data.prompt} ${sc.title} ${sc.narration}`)
+      sc.graphic = kept && grounded ? { template: sc.graphic.template, params: kept } : null
     }
     return r
   })
@@ -181,12 +186,9 @@ Return {"title":"video title","scenes":[{"title":"","narration":"","visual":"","
 // ── Graphics that follow the speech (recorded footage) ─────────────
 export const SPEECH_GRAPHICS_RULES = `You add motion graphics to a video of someone speaking, so the graphics show what they are saying at that moment.
 The transcript comes from automatic speech recognition and can mishear words, especially names. If a script is given, it is what the speaker meant: use its wording and spelling. Otherwise correct obvious mishearings from context (for example a product name heard differently each time).
-Give a line a graphic only when it describes something a template can show concretely:
-- several steps, features, benefits or tasks listed together → checklist (items in the order spoken, 2–5 words each, in the speaker's words)
-- apps or tools the speaker names → app-grid, or app-merge when they come together into one
-- a conversation or messages → chat; a booking, appointment or date → calendar; records or data being logged → sheet-row; alerts arriving → notification
-- the closing call to action (try it, sign up, follow, visit) → end-card, only at the end
-Never use a template whose content is not in the speech (no calendar without a date or booking, no chat without messages). Never invent names, numbers, dates or prices. Greetings and small talk get no graphic. A line without a graphic is better than a forced one.
+Give a line a graphic only when it says something worth showing. Greetings and small talk get none.
+${GRAPHIC_CHOICE_RULES}
+List items are short (2–5 words), in the speaker's words and in the order spoken.
 Timing: start a graphic at the start of the line that introduces it and end it when the speaker moves on (2.5–10 seconds). One graphic at a time, at least 1 second apart, and about one graphic per 8–15 seconds of speech at most.
 Do not set "accent".`
 

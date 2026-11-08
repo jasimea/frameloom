@@ -7,18 +7,43 @@ import { appGrid } from './templates/app-grid'
 import { appMerge } from './templates/app-merge'
 import { backdrop } from './templates/backdrop'
 import { calendar } from './templates/calendar'
+import { customCard } from './templates/card'
+import { chart } from './templates/chart'
 import { chat } from './templates/chat'
 import { checklist } from './templates/checklist'
+import { compare } from './templates/compare'
 import { endCard } from './templates/end-card'
+import { iconList } from './templates/icon-list'
 import { notification } from './templates/notification'
+import { progress } from './templates/progress'
+import { question } from './templates/question'
+import { quote } from './templates/quote'
 import { sheet } from './templates/sheet'
+import { stat } from './templates/stat'
+import { steps } from './templates/steps'
 import type { MotionTemplate } from './types'
+
+export {
+  drawGlyph,
+  GLYPH_EXAMPLES,
+  GLYPH_NAMES,
+  glyphPath,
+  isGlyphRef,
+  resolveGlyph,
+  searchGlyphs,
+} from './glyphs'
+
+import { GLYPH_EXAMPLES, resolveGlyph } from './glyphs'
 
 export { BRAND_ICONS, type BrandIcon, brandIcon } from './icons'
 
 import { brandIcon } from './icons'
 
-export { iconName } from './kit'
+export { figureStated, statedNumbers } from './figures'
+export { asIconRef, iconName } from './kit'
+
+import { figureStated, statedNumbers } from './figures'
+
 export type { MotionEnv, MotionField, MotionTemplate } from './types'
 
 /**
@@ -27,13 +52,25 @@ export type { MotionEnv, MotionField, MotionTemplate } from './types'
  * the editor gallery, the inspector, the assistant and script-to-video all pick it up from this list.
  */
 export const MOTION_TEMPLATES = [
+  // For any topic: the shape of an idea (a number, steps, a comparison, a list…).
+  stat,
+  steps,
+  compare,
+  iconList,
+  checklist,
+  quote,
+  chart,
+  question,
+  progress,
+  customCard,
+  // For particular stories: apps, conversations, bookings, records, alerts.
   appGrid,
   appMerge,
   chat,
   calendar,
   sheet,
-  checklist,
   notification,
+  // Closing and background.
   endCard,
   backdrop,
 ] as unknown as readonly MotionTemplate[]
@@ -174,9 +211,11 @@ export function keepNamedLogos(template: string, params: MotionParams, text: str
   if (!t) return null
   const hay = norm(text)
   const named = (ref: string) => {
-    if (!ref || ref.startsWith('asset:')) return true
+    if (!ref || ref.startsWith('asset:') || ref.startsWith('icon:')) return true
     const b = brandIcon(ref)
-    return !!b && (hay.includes(norm(b.title)) || hay.includes(b.slug))
+    // Not a brand: a general icon name ("moon") is fine anywhere.
+    if (!b) return !!resolveGlyph(ref)
+    return hay.includes(norm(b.title)) || hay.includes(b.slug)
   }
   const pr = parseMotionParams(template, params) as Record<string, unknown>
   for (const f of t.fields) {
@@ -262,15 +301,59 @@ export function narrationCues(
  * A compact catalog for AI prompts: every template, when to use it, and its params with defaults as
  * a JSON example. Single source of truth for the script tool and the assistant.
  */
+/**
+ * Graphics that show figures must show figures someone stated: a Big number, Progress or Bar chart
+ * whose numbers are not in `text` (the script, narration or speech) returns false and is dropped.
+ * Other graphics always pass.
+ */
+export function figuresGrounded(template: string, params: MotionParams, text: string): boolean {
+  const nums = statedNumbers(text)
+  const pr = parseMotionParams(template, params) as Record<string, unknown>
+  if (template === 'stat') return figureStated(String(pr.value ?? ''), nums)
+  if (template === 'progress') {
+    const v = Number(pr.value)
+    // "3 of 5 done" grounds 60%.
+    const ratio = [...String(text).matchAll(/(\d+)\s+(?:of|out of)\s+(\d+)/gi)].some(
+      (m) => Math.round((Number(m[1]) / Number(m[2])) * 100) === Math.round(v),
+    )
+    return ratio || figureStated(v, nums)
+  }
+  if (template === 'chart') {
+    const bars = (pr.bars as { value: number }[]) ?? []
+    return bars.length > 0 && bars.filter((b) => figureStated(b.value, nums)).length >= Math.ceil(bars.length / 2)
+  }
+  return true
+}
+
+/**
+ * How to pick a graphic for any topic: by the shape of the idea, not the subject. Shared by
+ * script-to-video, "match graphics to speech" and the assistant so they choose alike.
+ */
+export const GRAPHIC_CHOICE_RULES = `Pick a graphic by the shape of the idea, whatever the topic:
+- one figure (a percentage, amount, price, count, duration) → stat
+- a process or sequence (first… then… finally; day 1, week 1, month 1) → steps
+- before vs after, old way vs new way, problem vs solution, A vs B → compare
+- several features, benefits, reasons or tips → icon-list (an "icon:<name>" that fits each point), or checklist for things done or included
+- one strong statement, promise or testimonial → quote
+- several numbers compared (years, shares, rankings, survey results) → chart
+- a question to the viewer, a quiz or a poll → question
+- a goal, completion or "x of y" → progress
+- apps or tools the script names → app-grid, or app-merge when they come together; a conversation → chat; a booking or date → calendar; records being logged → sheet; alerts arriving → notification
+- the closing call to action → end-card, only at the end
+- worth showing but none of the above → card, composed from blocks (heading, text, icon, number, list, badge)
+Use the script's own words, numbers and names; never invent facts. A line without a graphic is better than a forced one.`
+
 export function describeMotionCatalog() {
   const lines = MOTION_TEMPLATES.map((t) => {
-    const { accent: _a, ...example } = motionDefaults(t.id)
+    // "cues" are set by the app (narration timing), not by the model.
+    const { accent: _a, cues: _c, ...example } = motionDefaults(t.id) as Record<string, unknown>
     return `- ${t.id} (${t.layout === 'full' ? 'full screen' : 'card'}, ~${t.defaultDuration}s): ${t.summary}\n  params example: ${JSON.stringify(example)}`
   })
   return [
-    'Motion graphic templates (use the id and params shaped like the example; every param is optional):',
+    'Motion graphic templates (use the id and params shaped like the example; every param is optional). The first ones fit any topic: pick by the shape of the idea (a figure, steps, a comparison, a list, a key line, numbers to compare, a question, a goal); use "card" when nothing else fits.',
     ...lines,
-    `Logos ("app", "apps", "into", "logo") are brand slugs: ${BRAND_ICONS.map((i) => i.slug).join(', ')}.`,
+    `Icons for any topic: "icon:<name>" with a Lucide icon name, e.g. ${GLYPH_EXAMPLES}. Loose names are matched to the closest icon.`,
+    `Brand logos ("app", "apps", "into", "logo" and icons) only for brands the script names, as slugs: ${BRAND_ICONS.map((i) => i.slug).join(', ')}.`,
     'Optional "accent" is a hex colour; leave it out to use the brand colour.',
   ].join('\n')
 }

@@ -1,15 +1,19 @@
 import {
   addAsset,
+  asIconRef,
   BRAND_ICONS,
   brandIcon,
   findClip,
   fitOverlay,
+  glyphPath,
   iconName,
+  isGlyphRef,
   type MotionField,
   motionSize,
   motionTemplate,
   parseMotionParams,
   STICKER_COLORS,
+  searchGlyphs,
   updateClip,
 } from '@frameloom/engine'
 import type { MotionClip } from '@frameloom/schema'
@@ -329,7 +333,26 @@ function ColorPicker({
 /** A logo as the gallery shows it (brand glyph on its colour, uploaded image, or a letter). */
 export function LogoTile({ value, className }: { value: string; className?: string }) {
   const { doc } = useDoc()
+  const ref = asIconRef(value)
   const brand = value ? brandIcon(value) : undefined
+  const glyph = isGlyphRef(ref) ? glyphPath(ref) : null
+  if (glyph)
+    return (
+      <span className={cn('grid place-items-center rounded-[22%] bg-primary/12 text-primary-text', className)}>
+        <svg
+          viewBox="0 0 24 24"
+          className="size-[58%]"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden
+        >
+          <path d={glyph} />
+        </svg>
+      </span>
+    )
   if (value.startsWith('asset:')) {
     const id = value.slice(6)
     const a = doc.assets[id]
@@ -406,6 +429,7 @@ function IconPicker({
   const file = useRef<HTMLInputElement>(null)
   const needle = q.trim().toLowerCase()
   const brands = BRAND_ICONS.filter((b) => !needle || b.title.toLowerCase().includes(needle) || b.slug.includes(needle))
+  const glyphs = searchGlyphs(q, needle ? 48 : 36)
   const images = Object.values(doc.assets).filter((a) => a.kind === 'image')
 
   async function upload(f: File) {
@@ -425,12 +449,14 @@ function IconPicker({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md" data-testid="logo-picker">
         <DialogHeader>
-          <DialogTitle>Choose a logo</DialogTitle>
-          <DialogDescription>Brand logos are trademarks of their owners. Or upload your own.</DialogDescription>
+          <DialogTitle>Choose an icon or logo</DialogTitle>
+          <DialogDescription>
+            Icons fit any topic. Brand logos are trademarks of their owners. Or upload your own.
+          </DialogDescription>
         </DialogHeader>
         <div className="flex items-center gap-2">
           <Input
-            placeholder="Search apps and brands"
+            placeholder="Search icons, apps and brands"
             aria-label="Search logos"
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -465,24 +491,46 @@ function IconPicker({
             </div>
           </div>
         )}
-        <div className="grid max-h-72 grid-cols-6 gap-2 overflow-y-auto p-0.5">
-          {brands.map((b) => (
-            <button
-              key={b.slug}
-              type="button"
-              aria-label={b.title}
-              title={b.title}
-              onClick={() => onPick(b.slug)}
-              className="rounded-[22%] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-primary"
-            >
-              <LogoTile value={b.slug} className="aspect-square w-full" />
-            </button>
-          ))}
-          {!brands.length && (
-            <p className="col-span-6 py-6 text-center text-sm text-muted-foreground">
-              No match. Upload your logo instead.
-            </p>
+        <div className="flex max-h-80 flex-col gap-3 overflow-y-auto p-0.5">
+          {glyphs.length > 0 && (
+            <div className="flex flex-col gap-1.5" data-testid="icon-results">
+              <span className="text-xs font-medium text-muted-foreground">Icons</span>
+              <div className="grid grid-cols-8 gap-1.5">
+                {glyphs.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    aria-label={`Icon ${g.replace(/-/g, ' ')}`}
+                    title={g.replace(/-/g, ' ')}
+                    onClick={() => onPick(`icon:${g}`)}
+                    className="rounded-[22%] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    <LogoTile value={`icon:${g}`} className="aspect-square w-full" />
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
+          <span className="text-xs font-medium text-muted-foreground">Apps and brands</span>
+          <div className="grid grid-cols-6 gap-2">
+            {brands.map((b) => (
+              <button
+                key={b.slug}
+                type="button"
+                aria-label={b.title}
+                title={b.title}
+                onClick={() => onPick(b.slug)}
+                className="rounded-[22%] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <LogoTile value={b.slug} className="aspect-square w-full" />
+              </button>
+            ))}
+            {!brands.length && (
+              <p className="col-span-6 py-2 text-center text-sm text-muted-foreground">
+                {glyphs.length ? 'No brand logo matches.' : 'No match. Upload your logo instead.'}
+              </p>
+            )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

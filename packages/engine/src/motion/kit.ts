@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { clamp01, easeOutBack, easeOutCubic } from '../looks'
 import type { Ctx2D } from '../render'
+import { drawGlyph, isGlyphRef, resolveGlyph } from './glyphs'
 import { brandIcon } from './icons'
 import type { MotionEnv } from './types'
 
@@ -25,7 +26,7 @@ export const hex = z
   .optional()
   .catch(undefined)
 
-/** A logo ref: brand slug ("whatsapp") or uploaded image ("asset:<id>"). */
+/** A logo or icon ref: brand slug ("whatsapp"), uploaded image ("asset:<id>") or icon ("icon:users"). */
 export const iconRef = (def: string) =>
   z
     .string()
@@ -326,9 +327,17 @@ function iconPath(d: string) {
   return p
 }
 
+/** A bare icon name ("moon") that is not a brand slug means the icon ("icon:moon"). */
+export function asIconRef(ref: string) {
+  if (!ref || ref.startsWith('asset:') || isGlyphRef(ref) || brandIcon(ref)) return ref
+  return resolveGlyph(ref) ? `icon:${ref}` : ref
+}
+
 /** Human name for an icon ref (for labels). */
 export function iconName(ref: string) {
   if (ref.startsWith('asset:')) return ''
+  if (isGlyphRef(ref))
+    return (resolveGlyph(ref) ?? ref.slice(5)).replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
   return brandIcon(ref)?.title ?? ref.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
@@ -336,8 +345,9 @@ export function iconName(ref: string) {
  * An app tile: the brand logo on its colour (rounded square like a phone icon), an uploaded image,
  * or a neutral letter tile when the brand isn't in the set.
  */
-export function appTile(env: MotionEnv, ref: string, cx: number, cy: number, size: number, fallback = '') {
+export function appTile(env: MotionEnv, ref0: string, cx: number, cy: number, size: number, fallback = '') {
   const { ctx } = env
+  const ref = asIconRef(ref0)
   const x = cx - size / 2
   const y = cy - size / 2
   const r = size * 0.23
@@ -361,6 +371,16 @@ export function appTile(env: MotionEnv, ref: string, cx: number, cy: number, siz
       ctx.drawImage(img.image, cx - w / 2, cy - h / 2, w, h)
       ctx.restore()
     }
+    ctx.restore()
+    return
+  }
+  if (isGlyphRef(ref) && resolveGlyph(ref)) {
+    // A general icon on the brand colour.
+    ctx.fillStyle = env.accent
+    rrect(ctx, x, y, size, size, r)
+    ctx.fill()
+    ctx.shadowColor = 'transparent'
+    drawGlyph(ctx, ref, cx, cy, size * 0.56, onColor(env.accent))
     ctx.restore()
     return
   }
@@ -389,3 +409,46 @@ export function appTile(env: MotionEnv, ref: string, cx: number, cy: number, siz
 
 /** Asset ids referenced by icon refs (so exports and cloud render load them). */
 export const iconAssetIds = (refs: string[]) => refs.filter((r) => r.startsWith('asset:')).map((r) => r.slice(6))
+
+/**
+ * A soft round badge holding an icon in the accent colour (lists, stats, cards). Brand logos and
+ * uploaded images fall back to an app tile, so any ref works.
+ */
+export function glyphBadge(env: MotionEnv, ref0: string, cx: number, cy: number, size: number) {
+  const { ctx } = env
+  const ref = asIconRef(ref0)
+  if (!isGlyphRef(ref) || !resolveGlyph(ref)) {
+    if (ref) appTile(env, ref, cx, cy, size)
+    return
+  }
+  ctx.save()
+  ctx.fillStyle = alpha(env.accent, 0.14)
+  ctx.beginPath()
+  ctx.arc(cx, cy, size / 2, 0, Math.PI * 2)
+  ctx.fill()
+  drawGlyph(ctx, ref, cx, cy, size * 0.54, env.accent)
+  ctx.restore()
+}
+
+// ── Figures ──────────────────────────────────────────────────────
+/** "92%", "$1.2M", "10,000+", "3x": the number and what surrounds it, so it can count up. */
+export function parseFigure(s: string): { pre: string; n: number; post: string; dp: number; sep: boolean } | null {
+  const m = /^(\D*?)(-?\d[\d,]*(?:\.\d+)?)(.*)$/.exec(s.trim())
+  if (!m) return null
+  const raw = m[2]!
+  const n = Number(raw.replace(/,/g, ''))
+  if (!Number.isFinite(n)) return null
+  return { pre: m[1]!, n, post: m[3]!, dp: raw.includes('.') ? raw.split('.')[1]!.length : 0, sep: raw.includes(',') }
+}
+
+/** The figure part-way through counting up (p 0→1); the exact text at p = 1. */
+export function countUp(s: string, p: number) {
+  const f = parseFigure(s)
+  if (!f || p >= 1) return s
+  const v = f.n * clamp01(p)
+  const num = v.toFixed(f.dp)
+  const shown = f.sep
+    ? Number(num).toLocaleString('en-US', { minimumFractionDigits: f.dp, maximumFractionDigits: f.dp })
+    : num
+  return `${f.pre}${shown}${f.post}`
+}

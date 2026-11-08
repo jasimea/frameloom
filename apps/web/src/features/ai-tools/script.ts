@@ -10,6 +10,7 @@ import {
   findClip,
   fitAllOverlays,
   fitMotionInto,
+  fitOverlay,
   insertAsset,
   isFullFrame,
   motionTemplate,
@@ -220,7 +221,10 @@ export function buildScriptDoc(
     fitAllOverlays(doc)
     for (const g of graphics) {
       const c = findClip(doc, g.id)?.clip
-      if (c?.type === 'motion') fitMotionInto(doc, c, contentArea(doc, { title: g.title }))
+      if (c?.type !== 'motion') continue
+      fitMotionInto(doc, c, contentArea(doc, { title: g.title }))
+      // Then clear of any text shown with it (the narration, when there is no voiceover).
+      fitOverlay(doc, c)
     }
   })
 }

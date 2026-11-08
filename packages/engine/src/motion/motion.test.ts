@@ -65,7 +65,7 @@ const nums = (calls: Call[]) => calls.flatMap((c) => c.slice(1).filter((x): x is
 
 describe('motion templates', () => {
   it('every template has defaults, a summary and fields', () => {
-    expect(MOTION_TEMPLATES.length).toBe(9)
+    expect(MOTION_TEMPLATES.length).toBe(18)
     for (const t of MOTION_TEMPLATES) {
       expect(t.summary.length).toBeGreaterThan(20)
       expect(Object.keys(motionDefaults(t.id)).length).toBeGreaterThan(0)
@@ -207,7 +207,9 @@ describe('catalog for the AI', () => {
     for (const t of MOTION_TEMPLATES) expect(text).toContain(`- ${t.id} `)
     expect(text).toContain('whatsapp')
     expect(text).toContain('params example: {')
-    expect(text.length).toBeLessThan(6000)
+    expect(text).toContain('icon:<name>')
+    // About 2,500 tokens for 18 templates, the icon names and the logo slugs.
+    expect(text.length).toBeLessThan(10_000)
   })
 })
 
