@@ -3,6 +3,7 @@ import { easeOutCubic } from '../../looks'
 import {
   alpha,
   appTile,
+  cardIn,
   countUp,
   card as drawCard,
   fitSize,
@@ -16,7 +17,6 @@ import {
   popIn,
   rrect,
   short,
-  slideIn,
   step,
   text,
   wrap,
@@ -340,7 +340,7 @@ export const customCard: MotionTemplate<Params> = {
   draw: (env, pr) => {
     const { ctx, s } = env
     const { w, h, cells } = layoutCard(s, pr)
-    const enter = slideIn(env.t, 0, 0.45)
+    const enter = cardIn(env)
     ctx.globalAlpha *= outro(env) * Math.min(1, enter * 1.4)
     ctx.translate(0, (1 - enter) * s * 0.05)
     if (pr.style !== 'plain')

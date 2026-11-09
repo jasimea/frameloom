@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { easeOutCubic } from '../../looks'
-import { card, fitSize, font, hex, list, outro, rrect, short, slideIn, step, text, tint } from '../kit'
+import { card, cardIn, fitSize, font, hex, list, outro, rrect, short, step, text, tint } from '../kit'
 import type { MotionTemplate } from '../types'
 
 const Bar = z.object({ label: text('Item', 28), value: z.coerce.number().min(0).max(1e12).catch(0).default(0) })
@@ -66,7 +66,7 @@ export const chart: MotionTemplate<Params> = {
     const { w, h, bh } = dims(s, pr.bars.length, !!pr.title)
     const x0 = -w / 2
     const y0 = -h / 2
-    const enter = slideIn(env.t, 0, 0.45)
+    const enter = cardIn(env)
     ctx.globalAlpha *= outro(env) * Math.min(1, enter * 1.4)
     ctx.translate(0, (1 - enter) * s * 0.05)
     card(ctx, x0, y0, w, h, { r: s * 0.04, fill: '#ffffff' })

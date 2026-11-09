@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   appTile,
   card,
+  cardIn,
   cues,
   fitSize,
   font,
@@ -80,7 +81,7 @@ export const notification: MotionTemplate<Params> = {
     const { w, h } = dims(s)
     const x0 = -w / 2
     const y0 = -h / 2
-    const enter = slideIn(env.t, 0, 0.5)
+    const enter = cardIn(env, 0.5)
     ctx.globalAlpha *= outro(env) * Math.min(1, enter * 1.4)
     ctx.translate(0, (1 - enter) * s * 0.08)
     // Device.

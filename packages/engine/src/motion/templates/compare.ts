@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   alpha,
   card,
+  cardIn,
   check,
   fitSize,
   font,
@@ -12,7 +13,6 @@ import {
   popIn,
   rrect,
   short,
-  slideIn,
   step,
   text,
 } from '../kit'
@@ -62,7 +62,7 @@ export const compare: MotionTemplate<Params> = {
     const { w, h, rh } = dims(s, rows, !!pr.title)
     const x0 = -w / 2
     const y0 = -h / 2
-    const enter = slideIn(env.t, 0, 0.45)
+    const enter = cardIn(env)
     ctx.globalAlpha *= outro(env) * Math.min(1, enter * 1.4)
     ctx.translate(0, (1 - enter) * s * 0.05)
     card(ctx, x0, y0, w, h, { r: s * 0.04, fill: '#ffffff' })

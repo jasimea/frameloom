@@ -1,6 +1,7 @@
 import type {
   Background,
   BlendMode,
+  Clip,
   ClipAnimation,
   ClipEffect,
   ClipFilter,
@@ -12,6 +13,7 @@ import type {
   MotionClip,
   Project,
   StickerClip,
+  TextClip,
   Track,
   Transition,
   TransitionKind,
@@ -60,6 +62,7 @@ export function addSticker(
     name: sticker,
     sticker,
     color: opts.color ?? '#facc15',
+    transition: null,
     start,
     duration,
     fadeIn: 0,
@@ -137,6 +140,7 @@ export function addMotion(
     name: t.label,
     template,
     params: parseMotionParams(template, opts.params ?? {}),
+    transition: null,
     start,
     duration,
     fadeIn: 0,
@@ -228,14 +232,72 @@ export function maxTransition(prev: { duration: number }, next: { duration: numb
   return Math.max(0, Math.min(prev.duration, next.duration))
 }
 
+// ── Transitions between graphics and titles ──────────────────────
+/** Clips drawn as overlays (titles, stickers, graphics): they transition among themselves. */
+export type OverlayClip = TextClip | StickerClip | MotionClip
+export const isOverlayClip = (c: Clip): c is OverlayClip =>
+  c.type === 'text' || c.type === 'sticker' || c.type === 'motion'
+
+/** The title, sticker or graphic that ends where `clip` starts on the same track (within a frame). */
+export function previousOverlay(p: Project, track: Track, clip: { id: string; start: number }) {
+  const tol = frameUs(p.canvas.fps)
+  return (
+    (track.clips.find(
+      (c) => c.id !== clip.id && isOverlayClip(c) && Math.abs(clipEnd(c) - clip.start) <= tol && c.start < clip.start,
+    ) as OverlayClip | undefined) ?? null
+  )
+}
+
+/** The title, sticker or graphic that starts where `clip` ends on the same track. */
+export function nextOverlay(p: Project, track: Track, clip: { id: string; start: number; duration: number }) {
+  const tol = frameUs(p.canvas.fps)
+  const end = clip.start + clip.duration
+  return (
+    (track.clips.find(
+      (c) => c.id !== clip.id && isOverlayClip(c) && Math.abs(c.start - end) <= tol && c.start > clip.start,
+    ) as OverlayClip | undefined) ?? null
+  )
+}
+
+/** Titles, stickers and graphics that start where another one ends (each is a cut a transition can go on). */
+export function overlayCuts(p: Project) {
+  const out: { track: Track; clip: OverlayClip; prev: OverlayClip }[] = []
+  for (const track of p.tracks) {
+    if (track.hidden || (track.kind !== 'overlay' && track.kind !== 'text')) continue
+    for (const c of track.clips) {
+      if (!isOverlayClip(c)) continue
+      const prev = previousOverlay(p, track, c)
+      if (prev) out.push({ track, clip: c, prev })
+    }
+  }
+  return out
+}
+
 /** Set (or clear) the transition into `clipId`. Returns false when it doesn't start at a cut. */
 export function setTransition(p: Project, clipId: string, t: Transition | null) {
   const f = findClip(p, clipId)
-  if (f?.clip.type !== 'media') return false
+  if (!f) return false
+  if (isOverlayClip(f.clip)) {
+    const prev = previousOverlay(p, f.track, f.clip)
+    if (!prev) return false
+    f.clip.transition = t ? { kind: t.kind, duration: Math.min(t.duration, maxTransition(prev, f.clip)) } : null
+    return true
+  }
+  if (f.clip.type !== 'media') return false
   const prev = previousAdjacent(p, f.track, f.clip)
   if (!prev) return false
   f.clip.transition = t ? { kind: t.kind, duration: Math.min(t.duration, maxTransition(prev, f.clip)) } : null
   return true
+}
+
+/** Apply one transition kind to every cut between titles, stickers or graphics. */
+export function setOverlayTransitionAll(p: Project, kind: TransitionKind | null, duration = DEFAULT_TRANSITION_US) {
+  let n = 0
+  for (const { clip, prev } of overlayCuts(p)) {
+    clip.transition = kind ? { kind, duration: Math.min(duration, maxTransition(prev, clip)) } : null
+    n++
+  }
+  return n
 }
 
 /** Apply one transition kind to every cut on the main video track(s). */

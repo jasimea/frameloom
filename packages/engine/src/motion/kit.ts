@@ -160,8 +160,10 @@ export const step = (t: number, at: number, len: number) => clamp01((t - at) / M
 /** Eased entrance with overshoot (pops). */
 export const popIn = (t: number, at: number, len = 0.45) => easeOutBack(step(t, at, len))
 export const slideIn = (t: number, at: number, len = 0.5) => easeOutCubic(step(t, at, len))
-/** Fade the whole graphic out over the last `len` seconds. */
-export const outro = (env: MotionEnv, len = 0.35) => 1 - step(env.t, env.dur - len, len)
+/** Fade the whole graphic out over the last `len` seconds (not when a transition takes it out). */
+export const outro = (env: MotionEnv, len = 0.35) => (env.exit === false ? 1 : 1 - step(env.t, env.dur - len, len))
+/** The card's own entrance, 0→1 (already in when a transition brings it in). */
+export const cardIn = (env: MotionEnv, len = 0.45) => (env.enter === false ? 1 : slideIn(env.t, 0, len))
 
 // ── Colour ───────────────────────────────────────────────────────
 function rgb(color: string): [number, number, number] {

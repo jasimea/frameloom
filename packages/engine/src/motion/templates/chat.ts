@@ -3,6 +3,7 @@ import { brandIcon } from '../icons'
 import {
   appTile,
   card,
+  cardIn,
   cues,
   font,
   hex,
@@ -14,7 +15,6 @@ import {
   revealTimes,
   rrect,
   short,
-  slideIn,
   text,
   tint,
   typing,
@@ -101,7 +101,7 @@ export const chat: MotionTemplate<Params> = {
     const { w, h } = dims(s, pr.messages)
     const x0 = -w / 2
     const y0 = -h / 2
-    const enter = slideIn(env.t, 0, 0.45)
+    const enter = cardIn(env)
     ctx.globalAlpha *= outro(env) * Math.min(1, enter * 1.4)
     ctx.translate(0, (1 - enter) * s * 0.06)
 

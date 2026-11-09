@@ -13,6 +13,7 @@ import {
   MOTION_TEMPLATE_IDS,
   motionTemplate,
   moveClip,
+  overlayCuts,
   parseMotionParams,
   projectDuration,
   pruneTracks,
@@ -23,6 +24,7 @@ import {
   setBlend,
   setFilter,
   setKeyframe,
+  setOverlayTransitionAll,
   setSpeed,
   setTransition,
   setTransitionAll,
@@ -417,7 +419,7 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
       }),
     ),
     addTransitionDef.client(
-      after(({ transition, duration_sec = 0.5, clip_id }) => {
+      after(({ transition, duration_sec = 0.5, clip_id, target }) => {
         const kind = transition === 'none' ? null : transition
         const dur = US(duration_sec) || DEFAULT_TRANSITION_US
         if (clip_id) {
@@ -428,9 +430,17 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
             ? ok(kind ? `Added a ${kind} transition` : 'Removed the transition')
             : fail(`${clip_id} does not start at a cut`)
         }
-        if (!cutsIn(ed.doc).length) return fail('There are no cuts between touching clips on the main track')
-        const n = apply(kind ? `Transitions ${kind}` : 'Remove transitions', (d) => setTransitionAll(d, kind, dur))
-        return ok(kind ? `Added ${kind} at ${plural(n, 'cut')}` : `Removed transitions from ${plural(n, 'cut')}`)
+        const videoCuts = cutsIn(ed.doc).length
+        const graphicCuts = overlayCuts(ed.doc).length
+        const on = target ?? (videoCuts ? 'video' : 'graphics')
+        if (on === 'video' && !videoCuts) return fail('There are no cuts between touching clips on the main track')
+        if (on === 'graphics' && !graphicCuts)
+          return fail('No graphics or titles touch one another (each needs to start where the one before ends)')
+        const n = apply(kind ? `Transitions ${kind}` : 'Remove transitions', (d) =>
+          on === 'graphics' ? setOverlayTransitionAll(d, kind, dur) : setTransitionAll(d, kind, dur),
+        )
+        const what = on === 'graphics' ? 'graphic cut' : 'cut'
+        return ok(kind ? `Added ${kind} at ${plural(n, what)}` : `Removed transitions from ${plural(n, what)}`)
       }),
     ),
     addStickerDef.client(

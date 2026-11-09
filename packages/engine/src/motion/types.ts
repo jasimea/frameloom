@@ -36,6 +36,12 @@ export interface MotionEnv {
   customAccent: boolean
   heading: string
   body: string
+  /**
+   * False while a transition brings this graphic in (or takes it out): the transition does the
+   * movement, so the card skips its own entrance (or exit).
+   */
+  enter: boolean
+  exit: boolean
   /** Decoded image for an uploaded logo (null until loaded, or when missing). */
   image: (assetId: string) => FrameImage | null
 }

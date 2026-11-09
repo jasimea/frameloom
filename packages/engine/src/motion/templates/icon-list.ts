@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import {
   card,
+  cardIn,
   cues,
   fitSize,
   font,
@@ -12,7 +13,6 @@ import {
   popIn,
   revealTimes,
   short,
-  slideIn,
   text,
 } from '../kit'
 import type { MotionTemplate } from '../types'
@@ -74,7 +74,7 @@ export const iconList: MotionTemplate<Params> = {
     const { w, h, ih } = dims(s, pr.items.length, !!pr.title)
     const x0 = -w / 2
     const y0 = -h / 2
-    const enter = slideIn(env.t, 0, 0.45)
+    const enter = cardIn(env)
     ctx.globalAlpha *= outro(env) * Math.min(1, enter * 1.4)
     ctx.translate(0, (1 - enter) * s * 0.05)
     card(ctx, x0, y0, w, h, { r: s * 0.04, fill: '#ffffff' })

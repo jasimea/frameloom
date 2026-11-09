@@ -163,6 +163,8 @@ export function drawMotionClip(
   clip: MotionClip,
   tUs: number,
   image: (assetId: string) => FrameImage | null,
+  /** A transition is bringing it in / taking it out: skip the card's own entrance / exit. */
+  o: { enter?: boolean; exit?: boolean } = {},
 ) {
   const t = byId.get(clip.template)
   if (!t) return
@@ -190,6 +192,8 @@ export function drawMotionClip(
         customAccent: !!(own ?? brand),
         heading: p.brand?.headingFont ?? 'Geist Variable',
         body: p.brand?.bodyFont ?? 'Geist Variable',
+        enter: o.enter ?? true,
+        exit: o.exit ?? true,
         image,
       },
       pr,

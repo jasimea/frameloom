@@ -6,10 +6,20 @@ import type {
   Project,
   StickerClip,
   TextClip,
+  Track,
   Transform,
   Transition,
 } from '@frameloom/schema'
-import { coverSize, nextAdjacent, previousAdjacent, timelineBeats } from './creative'
+import {
+  coverSize,
+  isOverlayClip,
+  nextAdjacent,
+  nextOverlay,
+  type OverlayClip,
+  previousAdjacent,
+  previousOverlay,
+  timelineBeats,
+} from './creative'
 import { captionBaseY, captionFontSize } from './layout'
 import {
   type AnimState,
@@ -85,6 +95,14 @@ export type PlanItem =
       /** 0 → all A, 1 → all B. */
       progress: number
     }
+  | {
+      /** Between two titles, stickers or graphics that touch on one track. */
+      kind: 'overlay-transition'
+      a: OverlayClip
+      b: OverlayClip
+      transition: Transition
+      progress: number
+    }
 
 function transitionSpan(prev: { duration: number }, next: { duration: number }, tr: Transition) {
   return Math.max(1, Math.min(tr.duration, prev.duration, next.duration))
@@ -120,7 +138,8 @@ export function renderPlan(p: Project, t: number, opts: { skipCaptions?: boolean
     for (const clip of track.clips) {
       if (t < clip.start || t >= clipEnd(clip)) continue
       if (clip.type !== 'media') {
-        out.push({ kind: 'clip', clip, req: null })
+        const tr = isOverlayClip(clip) ? overlayTransitionAt(p, track, clip, t) : null
+        out.push(tr ?? { kind: 'clip', clip, req: null })
         continue
       }
       // Transition into this clip (we're in its first half)?
@@ -159,12 +178,47 @@ export function renderPlan(p: Project, t: number, opts: { skipCaptions?: boolean
   return out
 }
 
+/** The transition a title, sticker or graphic is part of at t (into it, or out of it), if any. */
+function overlayTransitionAt(p: Project, track: Track, clip: OverlayClip, t: number): PlanItem | null {
+  if (clip.transition) {
+    const prev = previousOverlay(p, track, clip)
+    if (prev) {
+      const d = transitionSpan(prev, clip, clip.transition)
+      if (t < clip.start + d / 2)
+        return {
+          kind: 'overlay-transition',
+          a: prev,
+          b: clip,
+          transition: clip.transition,
+          progress: clamp01((t - (clip.start - d / 2)) / d),
+        }
+    }
+  }
+  const next = nextOverlay(p, track, clip)
+  if (next?.transition) {
+    const d = transitionSpan(clip, next, next.transition)
+    if (t >= next.start - d / 2)
+      return {
+        kind: 'overlay-transition',
+        a: clip,
+        b: next,
+        transition: next.transition,
+        progress: clamp01((t - (next.start - d / 2)) / d),
+      }
+  }
+  return null
+}
+
 /** Every decoded frame the plan at t needs (for exact rendering: await these, then render). */
 export function frameRequests(p: Project, t: number, opts: { skipCaptions?: boolean } = {}): FrameRequest[] {
   const out: FrameRequest[] = []
   for (const item of renderPlan(p, t, opts)) {
     if (item.kind === 'transition') out.push(item.a, item.b)
-    else if (item.req) out.push(item.req)
+    else if (item.kind === 'overlay-transition') {
+      for (const c of [item.a, item.b])
+        if (c.type === 'motion')
+          for (const id of motionAssetIds(c)) out.push({ clip: imageClip(id), sourceUs: 0, hold: false })
+    } else if (item.req) out.push(item.req)
     else if (item.clip.type === 'motion')
       // Logos a motion graphic draws: requested like still images, so every renderer loads them.
       for (const id of motionAssetIds(item.clip)) out.push({ clip: imageClip(id), sourceUs: 0, hold: false })
@@ -261,6 +315,9 @@ interface Env {
   kx: number
   ky: number
   beatsSec: number[]
+  /** A transition brings this clip in / takes this clip out: skip its own entrance / exit. */
+  noEnter?: string
+  noExit?: string
 }
 
 /** Render the composited frame at timeline time t (µs). */
@@ -297,6 +354,10 @@ export function renderFrame(ctx: Ctx2D, project: Project, t: number, frames: Fra
   for (const item of plan) {
     if (item.kind === 'transition') {
       drawTransition(ctx, env, item)
+      continue
+    }
+    if (item.kind === 'overlay-transition') {
+      drawOverlayTransition(ctx, env, item)
       continue
     }
     const { clip } = item
@@ -669,36 +730,87 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
   const y1 = Math.min(env.H, Math.max(...boxes.map((r) => r.y + r.h), 0))
   const R =
     boxes.length && x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: env.W, h: env.H }
+  composeTransition(ctx, env, {
+    A,
+    B,
+    nameA: 'tr-a',
+    nameB: 'tr-b',
+    R,
+    transition: item.transition,
+    progress: item.progress,
+  })
+}
+
+/**
+ * Blend two output-size layers for a transition inside region R. `layered`: both are see-through
+ * overlays (titles, graphics), so the outgoing one fades or is cut away where the new one appears;
+ * pictures are opaque and simply get covered.
+ */
+function composeTransition(
+  ctx: Ctx2D,
+  env: Env,
+  o: {
+    A: OffscreenCanvas | null
+    B: OffscreenCanvas | null
+    nameA: string
+    nameB: string
+    R: { x: number; y: number; w: number; h: number }
+    transition: Transition
+    progress: number
+    layered?: boolean
+  },
+) {
+  const { A, B, R } = o
+  const layered = !!o.layered
   const cx = R.x + R.w / 2
   const cy = R.y + R.h / 2
-  const p = item.progress
+  const p = o.progress
   const e = smoothstep(p)
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
+  // See-through overlays cross-fading are mixed on their own layer and added together, so where both
+  // cards overlap the coverage stays whole (no grey, half-transparent middle).
+  const mixing =
+    layered && ['dissolve', 'blur', 'zoom-in', 'zoom-out', 'spin'].includes(o.transition.kind) && canLayer()
+  const mix = mixing ? layer('otr-mix', env.W, env.H).ctx : null
+  const tgt: Ctx2D = mix ?? ctx
+  let added = false
   const draw = (
     img: OffscreenCanvas | null,
-    o: { alpha?: number; dx?: number; dy?: number; scale?: number; rot?: number; filter?: string } = {},
+    d: { alpha?: number; dx?: number; dy?: number; scale?: number; rot?: number; filter?: string } = {},
   ) => {
     if (!img) return
-    ctx.save()
-    ctx.globalAlpha = o.alpha ?? 1
-    if (o.filter) ctx.filter = o.filter
-    ctx.translate(cx + (o.dx ?? 0), cy + (o.dy ?? 0))
-    if (o.rot) ctx.rotate((o.rot * Math.PI) / 180)
-    if (o.scale && o.scale !== 1) ctx.scale(o.scale, o.scale)
-    ctx.drawImage(img, -cx, -cy)
-    ctx.restore()
+    tgt.save()
+    tgt.globalAlpha = d.alpha ?? 1
+    if (mix && added) tgt.globalCompositeOperation = 'lighter'
+    if (d.filter) tgt.filter = d.filter
+    tgt.translate(cx + (d.dx ?? 0), cy + (d.dy ?? 0))
+    if (d.rot) tgt.rotate((d.rot * Math.PI) / 180)
+    if (d.scale && d.scale !== 1) tgt.scale(d.scale, d.scale)
+    tgt.drawImage(img, -cx, -cy)
+    tgt.restore()
+    added = true
   }
   /** Moving pictures stay inside the picture area. */
   const within = (fn: () => void) => {
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(R.x, R.y, R.w, R.h)
-    ctx.clip()
+    tgt.save()
+    tgt.beginPath()
+    tgt.rect(R.x, R.y, R.w, R.h)
+    tgt.clip()
     fn()
-    ctx.restore()
+    tgt.restore()
   }
   const reveal = (path: Path2D) => {
+    if (layered) {
+      // The outgoing overlay is cut away where the new one appears.
+      const outside = new Path2D()
+      outside.rect(0, 0, env.W, env.H)
+      outside.addPath(path)
+      ctx.save()
+      ctx.clip(outside, 'evenodd')
+      draw(A)
+      ctx.restore()
+    }
     ctx.save()
     ctx.clip(path)
     draw(B)
@@ -708,7 +820,7 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
     const first = p < 0.5
     const k = first ? smoothstep(p * 2) : smoothstep((1 - p) * 2)
     const img = first ? A : B
-    const name = first ? 'tr-a' : 'tr-b'
+    const name = first ? o.nameA : o.nameB
     if (img) {
       const c = layers.get(name)!.getContext('2d')!
       c.save()
@@ -726,9 +838,9 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
     r.rect(x, y, w, h)
     return r
   }
-  switch (item.transition.kind) {
+  switch (o.transition.kind) {
     case 'dissolve':
-      draw(A)
+      draw(A, layered ? { alpha: 1 - e } : {})
       draw(B, { alpha: e })
       break
     case 'dip-black':
@@ -738,26 +850,27 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
       dip('#ffffff')
       break
     case 'wipe-left':
-      draw(A)
+      if (!layered) draw(A)
       reveal(rect(R.x + R.w * (1 - e), R.y, R.w * e + 1, R.h))
       break
     case 'wipe-right':
-      draw(A)
+      if (!layered) draw(A)
       reveal(rect(R.x, R.y, R.w * e, R.h))
       break
     case 'wipe-up':
-      draw(A)
+      if (!layered) draw(A)
       reveal(rect(R.x, R.y + R.h * (1 - e), R.w, R.h * e + 1))
       break
     case 'slide-left':
       within(() => {
-        draw(A, { dx: -R.w * e * 0.3, alpha: 1 - e * 0.4 })
+        // Overlays slide all the way out (a dimmed card left behind would show as a grey ghost).
+        draw(A, layered ? { dx: -R.w * e } : { dx: -R.w * e * 0.3, alpha: 1 - e * 0.4 })
         draw(B, { dx: R.w * (1 - e) })
       })
       break
     case 'slide-right':
       within(() => {
-        draw(A, { dx: R.w * e * 0.3, alpha: 1 - e * 0.4 })
+        draw(A, layered ? { dx: R.w * e } : { dx: R.w * e * 0.3, alpha: 1 - e * 0.4 })
         draw(B, { dx: -R.w * (1 - e) })
       })
       break
@@ -780,7 +893,7 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
       })
       break
     case 'circle': {
-      draw(A)
+      if (!layered) draw(A)
       const r = new Path2D()
       r.arc(cx, cy, (Math.hypot(R.w, R.h) / 2) * e, 0, Math.PI * 2)
       reveal(r)
@@ -789,7 +902,7 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
     case 'blur': {
       const b = Math.sin(p * Math.PI) * 28 * env.kx
       const f = b > 0.5 ? `blur(${b.toFixed(1)}px)` : undefined
-      draw(A, { filter: f })
+      draw(A, { filter: f, alpha: layered ? 1 - e : 1 })
       draw(B, { filter: f, alpha: e })
       break
     }
@@ -798,7 +911,73 @@ function drawTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 't
       draw(B, { rot: -180 * (1 - e), scale: 0.2 + 0.8 * e, alpha: e })
       break
   }
+  if (mix) ctx.drawImage(mix.canvas, 0, 0)
   ctx.restore()
+}
+
+// ── Transitions between titles, stickers and graphics ────────────
+function drawOverlay(ctx: Ctx2D, env: Env, clip: OverlayClip) {
+  if (clip.type === 'text') drawText(ctx, env, clip)
+  else if (clip.type === 'sticker') drawSticker(ctx, env, clip)
+  else drawMotion(ctx, env, clip)
+}
+
+/** Where an overlay sits on screen (output pixels), for the region a transition moves within. */
+function overlayScreenBox(env: Env, c: Ctx2D, clip: OverlayClip) {
+  let w: number
+  let h: number
+  if (clip.type === 'text') {
+    const b = textBox(c, env.p, clip)
+    const pad = clip.style.background ? clip.style.fontSize * 0.5 : clip.style.fontSize * 0.2
+    w = b.width + pad * 2
+    h = b.height + pad
+  } else if (clip.type === 'sticker') ({ w, h } = stickerBox(c, env.p, clip))
+  else ({ w, h } = motionSize(env.p, clip))
+  const { tf, an } = poseAt(env, inTransition(env, clip))
+  return screenBox(env, geometry(env, tf, an, w, h))
+}
+
+/** An overlay drawn alone into an output-size layer (for blending in a transition). */
+function renderOverlayLayer(env: Env, clip: OverlayClip, name: string) {
+  const { canvas: L, ctx: lc } = layer(name, env.W, env.H)
+  lc.setTransform(env.kx, 0, 0, env.ky, 0, 0)
+  drawOverlay(lc, env, clip)
+  lc.setTransform(env.kx, 0, 0, env.ky, 0, 0)
+  return { canvas: L, box: overlayScreenBox(env, lc, clip) }
+}
+
+/**
+ * One title, sticker or graphic handing over to the next with a transition: the outgoing one keeps
+ * its pose (no exit animation), the incoming one skips its entrance, and the two are blended inside
+ * the area they cover, so a wipe crosses the card rather than the whole frame.
+ */
+function drawOverlayTransition(ctx: Ctx2D, env: Env, item: Extract<PlanItem, { kind: 'overlay-transition' }>) {
+  const envA: Env = { ...env, noExit: item.a.id }
+  const envB: Env = { ...env, noEnter: item.b.id }
+  if (!canLayer()) {
+    if (item.progress < 0.5) drawOverlay(ctx, envA, item.a)
+    else drawOverlay(ctx, envB, item.b)
+    return
+  }
+  const LA = renderOverlayLayer(envA, item.a, 'otr-a')
+  const LB = renderOverlayLayer(envB, item.b, 'otr-b')
+  // The union of both boxes, with room for shadows, kept on screen.
+  const m = Math.min(env.W, env.H) * 0.04
+  const x0 = Math.max(0, Math.min(LA.box.x, LB.box.x) - m)
+  const y0 = Math.max(0, Math.min(LA.box.y, LB.box.y) - m)
+  const x1 = Math.min(env.W, Math.max(LA.box.x + LA.box.w, LB.box.x + LB.box.w) + m)
+  const y1 = Math.min(env.H, Math.max(LA.box.y + LA.box.h, LB.box.y + LB.box.h) + m)
+  const R = x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: env.W, h: env.H }
+  composeTransition(ctx, env, {
+    A: LA.canvas,
+    B: LB.canvas,
+    nameA: 'otr-a',
+    nameB: 'otr-b',
+    R,
+    transition: item.transition,
+    progress: item.progress,
+    layered: true,
+  })
 }
 
 // ── Text ─────────────────────────────────────────────────────────
@@ -839,8 +1018,16 @@ export function textBox(ctx: Ctx2D, project: Project, clip: TextClip) {
   return { lines, lineH, widths, width: Math.max(0, ...widths), height: lines.length * lineH }
 }
 
-function placeClip(ctx: Ctx2D, env: Env, clip: TextClip | StickerClip | MotionClip) {
-  const alpha = fadeFactor(clip, env.t)
+/** The clip as drawn during a transition that brings it in or takes it out (no own entrance/exit). */
+function inTransition<T extends TextClip | StickerClip | MotionClip>(env: Env, clip: T): T {
+  if (env.noEnter === clip.id) return { ...clip, fadeIn: 0, animation: { ...clip.animation, in: null } }
+  if (env.noExit === clip.id) return { ...clip, fadeOut: 0, animation: { ...clip.animation, out: null } }
+  return clip
+}
+
+function placeClip(ctx: Ctx2D, env: Env, clip0: TextClip | StickerClip | MotionClip) {
+  const clip = inTransition(env, clip0)
+  const alpha = fadeFactor(clip, Math.max(clip.start, Math.min(clipEnd(clip) - 1, env.t)))
   const { tf, an } = poseAt(env, clip)
   const g = geometry(env, tf, an, 0, 0)
   ctx.save()
@@ -1004,10 +1191,31 @@ function drawSticker(ctx: Ctx2D, env: Env, clip: StickerClip) {
 }
 
 // ── Motion graphics ──────────────────────────────────────────────
+/**
+ * When a transition brings a graphic in, it first shows half a transition before its start: its
+ * animation clock starts then, so it is already revealing as it arrives (and carries on, no jump).
+ */
+function motionLead(p: Project, clip: MotionClip) {
+  if (!clip.transition) return 0
+  const track = p.tracks.find((t) => t.clips.some((c) => c.id === clip.id))
+  const prev = track ? previousOverlay(p, track, clip) : null
+  return prev ? transitionSpan(prev, clip, clip.transition) / 2 : 0
+}
+
 function drawMotion(ctx: Ctx2D, env: Env, clip: MotionClip) {
   placeClip(ctx, env, clip)
   const p = env.p
-  drawMotionClip(ctx, p, clip, env.t - clip.start, (id) => (p.assets[id] ? env.frames(imageClip(id), 0, false) : null))
+  drawMotionClip(
+    ctx,
+    p,
+    clip,
+    env.t - clip.start + motionLead(p, clip),
+    (id) => (p.assets[id] ? env.frames(imageClip(id), 0, false) : null),
+    {
+      enter: env.noEnter !== clip.id,
+      exit: env.noExit !== clip.id,
+    },
+  )
   ctx.restore()
 }
 
@@ -1142,7 +1350,13 @@ export function clipAtPoint(
   sizes: (c: MediaClip) => { w: number; h: number } | null,
 ) {
   const list = renderPlan(project, t)
-    .flatMap((i) => (i.kind === 'clip' ? [i.clip] : [i.progress < 0.5 ? i.a.clip : i.b.clip]))
+    .flatMap((i) =>
+      i.kind === 'clip'
+        ? [i.clip]
+        : i.kind === 'overlay-transition'
+          ? [i.progress < 0.5 ? i.a : i.b]
+          : [i.progress < 0.5 ? i.a.clip : i.b.clip],
+    )
     .reverse()
   for (const clip of list) {
     let w = 0

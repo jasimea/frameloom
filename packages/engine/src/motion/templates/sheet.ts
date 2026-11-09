@@ -4,6 +4,7 @@ import {
   alpha,
   appTile,
   card,
+  cardIn,
   fitSize,
   font,
   hex,
@@ -76,7 +77,7 @@ export const sheet: MotionTemplate<Params> = {
     const { w, h, rh } = dims(s, pr.rows.length)
     const x0 = -w / 2
     const y0 = -h / 2
-    const enter = slideIn(env.t, 0, 0.45)
+    const enter = cardIn(env)
     ctx.globalAlpha *= outro(env) * Math.min(1, enter * 1.4)
     ctx.translate(0, (1 - enter) * s * 0.05)
     const brand = brandIcon(pr.app)

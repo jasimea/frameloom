@@ -1,4 +1,11 @@
-import { DEFAULT_TRANSITION_US, maxTransition, setTransition, setTransitionAll, TRANSITIONS } from '@frameloom/engine'
+import {
+  DEFAULT_TRANSITION_US,
+  maxTransition,
+  setOverlayTransitionAll,
+  setTransition,
+  setTransitionAll,
+  TRANSITIONS,
+} from '@frameloom/engine'
 import type { TransitionKind } from '@frameloom/schema'
 import { Ban } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -58,7 +65,7 @@ export function TransitionsPanel() {
         hint={
           cut
             ? `Between ${cut.prev.name || 'clip'} and ${cut.clip.name || 'clip'} at ${(cut.clip.start / 1e6).toFixed(1)}s`
-            : 'Transitions go between two clips that touch. Split a clip or add another one to make a cut.'
+            : 'Transitions go between two clips that touch on one track: two videos or photos, or two graphics or titles. Split a clip or add another one right after it.'
         }
       />
       <div className="grid grid-cols-3 gap-1.5">
@@ -105,15 +112,24 @@ export function TransitionsPanel() {
             disabled={!current}
             onClick={() =>
               current &&
-              ed.edit(`Apply ${current.kind} to all cuts`, (d) => setTransitionAll(d, current.kind, current.duration))
+              cut &&
+              ed.edit(`Apply ${current.kind} to all cuts`, (d) =>
+                cut.family === 'overlay'
+                  ? setOverlayTransitionAll(d, current.kind, current.duration)
+                  : setTransitionAll(d, current.kind, current.duration),
+              )
             }
           >
-            Apply to all {cuts.length} cuts
+            Apply to all {cuts.length} {cut?.family === 'overlay' ? 'graphic and title cuts' : 'cuts'}
           </Button>
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => ed.edit('Remove all transitions', (d) => setTransitionAll(d, null))}
+            onClick={() =>
+              ed.edit('Remove all transitions', (d) =>
+                cut?.family === 'overlay' ? setOverlayTransitionAll(d, null) : setTransitionAll(d, null),
+              )
+            }
           >
             Remove all
           </Button>

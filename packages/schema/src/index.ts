@@ -269,6 +269,8 @@ export const TextClip = ClipBase.extend({
   type: z.literal('text'),
   text: z.string(),
   style: TextStyle,
+  /** Into this title from the one just before it on the same track. */
+  transition: Transition.nullable().default(null),
 })
 export type TextClip = z.infer<typeof TextClip>
 
@@ -320,6 +322,7 @@ export const StickerClip = ClipBase.extend({
   type: z.literal('sticker'),
   sticker: z.string(),
   color: z.string().default('#facc15'),
+  transition: Transition.nullable().default(null),
 })
 export type StickerClip = z.infer<typeof StickerClip>
 
@@ -332,6 +335,8 @@ export const MotionClip = ClipBase.extend({
   type: z.literal('motion'),
   template: z.string().min(1).max(60),
   params: z.record(z.string(), z.json()).default({}),
+  /** Into this graphic from the one (graphic, title or sticker) just before it on the same track. */
+  transition: Transition.nullable().default(null),
 })
 export type MotionClip = z.infer<typeof MotionClip>
 

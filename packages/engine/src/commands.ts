@@ -173,6 +173,7 @@ export function addText(
     fadeOut: 0,
     transform: { ...defaultTransform(), y: opts.y ?? Math.round(p.canvas.height * 0.22) },
     style: TextStyleSchema.parse(opts.style ?? {}),
+    transition: null,
     ...clipExtras(),
   }
   track.clips.push(clip)

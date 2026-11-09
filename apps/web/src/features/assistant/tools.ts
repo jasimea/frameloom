@@ -194,11 +194,12 @@ export const addEffectDef = toolDefinition({
 export const addTransitionDef = toolDefinition({
   name: 'add_transition',
   description:
-    'Add a transition at cuts between clips that touch. Without clip_id it applies to every cut on the main track; clip_id is the clip AFTER the cut. Use "none" to remove.',
+    'Add a transition at cuts between clips that touch on one track: videos/photos, or graphics/titles/stickers (e.g. one graphic handing over to the next). clip_id is the clip AFTER the cut. Without clip_id it applies to every cut of "target": "video" (main track) or "graphics" (graphics and titles); by default video, or graphics when the video has no video cuts. Use "none" to remove.',
   inputSchema: z.object({
     transition: z.enum([...TRANSITION_KINDS, 'none']),
     duration_sec: z.number().min(0.1).max(3).default(0.5),
     clip_id: z.string().optional(),
+    target: z.enum(['video', 'graphics']).optional(),
   }),
   outputSchema: result,
 })

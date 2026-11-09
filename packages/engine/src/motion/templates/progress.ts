@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { easeOutCubic } from '../../looks'
-import { alpha, card, fitSize, font, hex, outro, rrect, short, slideIn, step, text } from '../kit'
+import { alpha, card, cardIn, fitSize, font, hex, outro, rrect, short, step, text } from '../kit'
 import type { MotionTemplate } from '../types'
 
 const Params = z.object({
@@ -44,7 +44,7 @@ export const progress: MotionTemplate<Params> = {
   draw: (env, pr) => {
     const { ctx, s } = env
     const { w, h } = dims(s, pr.style)
-    const enter = slideIn(env.t, 0, 0.45)
+    const enter = cardIn(env)
     ctx.globalAlpha *= outro(env) * Math.min(1, enter * 1.4)
     ctx.translate(0, (1 - enter) * s * 0.05)
     card(ctx, -w / 2, -h / 2, w, h, { r: s * 0.045, fill: '#ffffff' })
