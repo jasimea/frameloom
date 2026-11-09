@@ -121,6 +121,21 @@ export const TRANSITION_KINDS = [
   'circle',
   'blur',
   'spin',
+  // GPU shader transitions (ported from HyperFrames' shader-transitions, Apache-2.0).
+  'whip-pan',
+  'light-leak',
+  'iris',
+  'zoom-blur',
+  'rgb-split',
+  'glitch',
+  'flash-white',
+  'warp',
+  'morph',
+  'burn',
+  'ripple',
+  'swirl',
+  'lens',
+  'heat',
 ] as const
 export const TransitionKind = z.enum(TRANSITION_KINDS)
 export type TransitionKind = z.infer<typeof TransitionKind>

@@ -118,3 +118,19 @@ describe('sound design', () => {
     expect(addSoundDesign(emptyProject('p', 'x', '9:16'))).toBe(0)
   })
 })
+
+describe('sounds for GPU transitions', () => {
+  it('a light leak gets a reverse swell, a glitch its own sound, a whip pan a whoosh', () => {
+    for (const [kind, role] of [
+      ['light-leak', 'swell'],
+      ['glitch', 'glitch'],
+      ['whip-pan', 'whoosh'],
+      ['heat', null],
+    ] as const) {
+      const { p, list } = story()
+      setTransition(p, list, { kind, duration: 600_000 })
+      const at3 = soundCues(p).filter((c) => c.at === 3 * US)
+      expect(at3.map((c) => c.role)).toEqual(role ? [role] : [])
+    }
+  })
+})

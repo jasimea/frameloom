@@ -71,3 +71,18 @@ describe('transitions between graphics and titles', () => {
     expect((findClip(parseProject(raw), b)!.clip as { transition: unknown }).transition).toBeNull()
   })
 })
+
+describe('GPU shader transitions', () => {
+  it('are transition kinds like any other, and render as a plain dissolve where there is no WebGL', async () => {
+    const { SHADER_TRANSITIONS, isShaderTransition, renderShaderTransition } = await import('./shader-transitions')
+    expect(SHADER_TRANSITIONS).toHaveLength(14)
+    const { p, b } = twoGraphics()
+    for (const kind of SHADER_TRANSITIONS) {
+      expect(isShaderTransition(kind)).toBe(true)
+      expect(setTransition(p, b, { kind: kind as never, duration: US })).toBe(true)
+    }
+    // Node has no WebGL: the GPU path reports it can't, and the renderer falls back.
+    expect(renderShaderTransition('glitch', null, null, 10, 10, 0.5)).toBeNull()
+    expect(renderPlan(p, 3 * US).some((i) => i.kind === 'overlay-transition')).toBe(true)
+  })
+})

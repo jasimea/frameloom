@@ -35,6 +35,7 @@ import {
   smoothstep,
 } from './looks'
 import { drawMotionClip, motionAssetIds, motionSize } from './motion'
+import { isShaderTransition, renderShaderTransition } from './shader-transitions'
 import { clipEnd, fadeFactor, frameUs, sourceTimeAt } from './timeline'
 
 export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
@@ -761,6 +762,40 @@ function composeTransition(
   },
 ) {
   const { A, B, R } = o
+  // GPU shader transitions (whip pan, light leak, glitch…): the whole frame comes from the shader.
+  let kind = o.transition.kind
+  if (isShaderTransition(kind)) {
+    // Run on the area the two clips cover, so the effect is centred on them and stays inside it
+    // (a card handing over doesn't flash the whole frame; a letterboxed clip keeps its bars).
+    const x = Math.max(0, Math.floor(R.x))
+    const y = Math.max(0, Math.floor(R.y))
+    const w = Math.max(1, Math.min(env.W - x, Math.ceil(R.w)))
+    const h = Math.max(1, Math.min(env.H - y, Math.ceil(R.h)))
+    const crop = (img: OffscreenCanvas | null, name: string) => {
+      if (!img) return null
+      if (x === 0 && y === 0 && w === env.W && h === env.H) return img
+      const { canvas, ctx: c } = layer(name, w, h)
+      c.drawImage(img, -x, -y)
+      return canvas
+    }
+    const out = renderShaderTransition(
+      kind,
+      crop(A, 'sh-a'),
+      crop(B, 'sh-b'),
+      w,
+      h,
+      o.progress,
+      env.p.brand?.colors?.[0],
+    )
+    if (out) {
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.drawImage(out, x, y)
+      ctx.restore()
+      return
+    }
+    kind = 'dissolve' // no WebGL here: a plain dissolve instead
+  }
   const layered = !!o.layered
   const cx = R.x + R.w / 2
   const cy = R.y + R.h / 2
@@ -770,8 +805,7 @@ function composeTransition(
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   // See-through overlays cross-fading are mixed on their own layer and added together, so where both
   // cards overlap the coverage stays whole (no grey, half-transparent middle).
-  const mixing =
-    layered && ['dissolve', 'blur', 'zoom-in', 'zoom-out', 'spin'].includes(o.transition.kind) && canLayer()
+  const mixing = layered && ['dissolve', 'blur', 'zoom-in', 'zoom-out', 'spin'].includes(kind) && canLayer()
   const mix = mixing ? layer('otr-mix', env.W, env.H).ctx : null
   const tgt: Ctx2D = mix ?? ctx
   let added = false
@@ -838,7 +872,7 @@ function composeTransition(
     r.rect(x, y, w, h)
     return r
   }
-  switch (o.transition.kind) {
+  switch (kind) {
     case 'dissolve':
       draw(A, layered ? { alpha: 1 - e } : {})
       draw(B, { alpha: e })

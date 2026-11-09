@@ -53,5 +53,20 @@ test('transitions between graphics: the panel finds the cut and the preview blen
     return n
   })
   expect(lit).toBeGreaterThan(500)
+
+  // A GPU shader transition: its tile shows the real effect, and the preview runs it across the cut.
+  const leak = page.getByTestId('transition-light-leak')
+  await expect(leak.locator('img')).toHaveAttribute('src', /^blob:/)
+  await leak.click()
+  await expect.poll(async () => (await motions(page)).find((m) => m.id === b!.id)?.transition?.kind).toBe('light-leak')
+  await page.evaluate((x) => (window as unknown as Win).__frameloom.seek(x), b!.start - 100_000)
+  await page.waitForTimeout(500)
+  const glow = await page.getByTestId('preview-canvas').evaluate((c: HTMLCanvasElement) => {
+    const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height)
+    let n = 0
+    for (let i = 0; i < data.length; i += 4) if (data[i]! > 120) n++
+    return n
+  })
+  expect(glow).toBeGreaterThan(500)
   expect(errors).toEqual([])
 })

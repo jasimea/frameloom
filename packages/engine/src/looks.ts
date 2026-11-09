@@ -325,6 +325,20 @@ export const TRANSITIONS: { kind: TransitionKind; label: string }[] = [
   { kind: 'circle', label: 'Circle reveal' },
   { kind: 'blur', label: 'Blur' },
   { kind: 'spin', label: 'Spin' },
+  { kind: 'whip-pan', label: 'Whip pan' },
+  { kind: 'light-leak', label: 'Light leak' },
+  { kind: 'iris', label: 'Glow iris' },
+  { kind: 'zoom-blur', label: 'Zoom blur' },
+  { kind: 'rgb-split', label: 'RGB split' },
+  { kind: 'glitch', label: 'Glitch' },
+  { kind: 'flash-white', label: 'White flash' },
+  { kind: 'warp', label: 'Warp' },
+  { kind: 'morph', label: 'Morph' },
+  { kind: 'burn', label: 'Burn' },
+  { kind: 'ripple', label: 'Ripple' },
+  { kind: 'swirl', label: 'Swirl' },
+  { kind: 'lens', label: 'Gravity lens' },
+  { kind: 'heat', label: 'Heat shimmer' },
 ]
 export const DEFAULT_TRANSITION_US = 500_000
 

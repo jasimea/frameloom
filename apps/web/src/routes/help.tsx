@@ -140,6 +140,12 @@ function Help() {
               </div>
             </section>
           ))}
+          <p className="text-xs text-muted-foreground">
+            Frameloom uses open-source icons, sounds and shaders.{' '}
+            <a href="/third-party-notices.txt" className="underline underline-offset-2">
+              Open-source notices
+            </a>
+          </p>
         </main>
       </div>
     </div>

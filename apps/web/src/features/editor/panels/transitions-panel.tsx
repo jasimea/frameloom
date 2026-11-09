@@ -1,6 +1,8 @@
 import {
   DEFAULT_TRANSITION_US,
+  isShaderTransition,
   maxTransition,
+  renderShaderTransition,
   setOverlayTransitionAll,
   setTransition,
   setTransitionAll,
@@ -8,14 +10,59 @@ import {
 } from '@frameloom/engine'
 import type { TransitionKind } from '@frameloom/schema'
 import { Ban } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useEditor } from '../context'
 import { PanelHeader, Section, Slider, Tile } from './ui'
 import { useTargetCut } from './use-target'
 
+const thumbs = new Map<string, string>()
+
+/** A GPU transition's tile: the real shader, halfway between two sample cards (made once, cached). */
+function ShaderArt({ kind }: { kind: TransitionKind }) {
+  const img = useRef<HTMLImageElement>(null)
+  useEffect(() => {
+    let url = thumbs.get(kind)
+    if (!url && typeof OffscreenCanvas !== 'undefined') {
+      const W = 160
+      const H = 100
+      const side = (a: string, b: string) => {
+        const c = new OffscreenCanvas(W, H)
+        const g = c.getContext('2d')!
+        const grad = g.createLinearGradient(0, 0, W, H)
+        grad.addColorStop(0, a)
+        grad.addColorStop(1, b)
+        g.fillStyle = grad
+        g.fillRect(0, 0, W, H)
+        g.fillStyle = 'rgba(255,255,255,0.85)'
+        g.fillRect(W * 0.3, H * 0.35, W * 0.4, H * 0.3)
+        return c
+      }
+      const out = renderShaderTransition(kind, side('#f97316', '#facc15'), side('#3b82f6', '#a855f7'), W, H, 0.45)
+      if (out) {
+        const c = new OffscreenCanvas(W, H)
+        c.getContext('2d')!.drawImage(out, 0, 0)
+        void c.convertToBlob().then((b) => {
+          url = URL.createObjectURL(b)
+          thumbs.set(kind, url)
+          if (img.current) img.current.src = url
+        })
+        return
+      }
+    }
+    if (url && img.current) img.current.src = url
+  }, [kind])
+  return (
+    <span className="absolute inset-0 bg-[linear-gradient(135deg,#f97316,#3b82f6)]">
+      <img ref={img} alt="" className="size-full object-cover" />
+    </span>
+  )
+}
+
 /** Two-tone tile that hints at the motion of each transition. */
 function TransitionArt({ kind }: { kind: TransitionKind }) {
+  if (isShaderTransition(kind)) return <ShaderArt kind={kind} />
   const a = 'bg-[linear-gradient(135deg,#f97316,#facc15)]'
   const b = 'bg-[linear-gradient(135deg,#3b82f6,#a855f7)]'
   const half: Partial<Record<TransitionKind, string>> = {

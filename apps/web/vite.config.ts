@@ -34,7 +34,12 @@ const devContainers = process.env.CONTAINERS === '1'
 
 export default defineConfig(({ command }) => ({
   resolve: { tsconfigPaths: true },
-  server: { port: 3000, strictPort: true },
+  server: {
+    port: 3000,
+    strictPort: true,
+    // Test output (reports, screenshots, traces) must never reload pages that tests are driving.
+    watch: { ignored: ['**/test-results/**', '**/playwright-report/**', '**/.wrangler/**'] },
+  },
   define: { __ORT_VERSION__: JSON.stringify(ortVersion()) },
   // Pre-bundle heavy client deps so the dev server never reloads mid-session.
   optimizeDeps: {

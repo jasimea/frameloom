@@ -19,7 +19,7 @@ import { timelineWords } from './transcript'
 export const SOUND_DESIGN_TRACK = 'Sound design'
 
 /** Which built-in sound plays each role. */
-const ROLE_SOUND: Record<SfxRole | 'whoosh' | 'whoosh-big', string> = {
+const ROLE_SOUND: Record<SfxRole | 'whoosh' | 'whoosh-big' | 'swell' | 'glitch', string> = {
   tick: 'tick',
   pop: 'pop',
   land: 'land',
@@ -31,6 +31,8 @@ const ROLE_SOUND: Record<SfxRole | 'whoosh' | 'whoosh-big', string> = {
   hit: 'hit',
   whoosh: 'whoosh',
   'whoosh-big': 'whoosh-big',
+  swell: 'swell',
+  glitch: 'glitch',
 }
 
 /** Transitions that move the picture get a whoosh; soft ones (fades, dips, blur) stay quiet. */
@@ -45,7 +47,19 @@ const MOVING = new Set([
   'zoom-out',
   'circle',
   'spin',
+  'whip-pan',
+  'zoom-blur',
+  'swirl',
+  'lens',
+  'iris',
+  'warp',
+  'morph',
+  'ripple',
+  'rgb-split',
+  'burn',
 ])
+/** Transitions that bloom into light get a reverse swell peaking just after the cut; a glitch, its own. */
+const SWELL = new Set(['light-leak', 'flash-white'])
 
 export interface SoundCue {
   /** Timeline time of the moment (µs). */
@@ -77,9 +91,12 @@ export function soundCues(p: Project): SoundCue[] {
     const tr = c.transition
     if (!tr) continue
     enteredByTransition.add(c.id)
-    if (!MOVING.has(tr.kind)) continue
-    const big = tr.duration >= 900_000 || (c.type === 'motion' && isFullFrame(c))
-    cues.push({ at: c.start, role: big ? 'whoosh-big' : 'whoosh', weight: 3 })
+    if (SWELL.has(tr.kind)) cues.push({ at: c.start, role: 'swell', weight: 3 })
+    else if (tr.kind === 'glitch') cues.push({ at: c.start, role: 'glitch', weight: 3 })
+    else if (MOVING.has(tr.kind)) {
+      const big = tr.duration >= 900_000 || (c.type === 'motion' && isFullFrame(c))
+      cues.push({ at: c.start, role: big ? 'whoosh-big' : 'whoosh', weight: 3 })
+    }
   }
   // Graphics: arriving, then their own beats.
   for (const track of p.tracks) {
