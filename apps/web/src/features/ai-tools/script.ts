@@ -1,6 +1,7 @@
 import {
   addAsset,
   addMotion,
+  addSoundDesign,
   addText,
   applyBrand,
   type BrandApply,
@@ -77,7 +78,14 @@ function voiceWords(text: string, durationUs: number): [string, number, number][
 export function buildScriptDoc(
   title: string,
   scenes: StoryScene[],
-  o: { aspect: AspectKey; music?: Asset | null; brand?: BrandApply | null; brandAssets?: Asset[] },
+  o: {
+    aspect: AspectKey
+    music?: Asset | null
+    brand?: BrandApply | null
+    brandAssets?: Asset[]
+    /** Sounds that follow the picture (whooshes, pops, ticks), placed last over the finished layout. */
+    soundDesign?: boolean
+  },
 ): Project {
   return produce(emptyProject('draft', title.slice(0, 80) || 'Script draft', o.aspect), (d) => {
     const doc = d as Project
@@ -226,6 +234,7 @@ export function buildScriptDoc(
       // Then clear of any text shown with it (the narration, when there is no voiceover).
       fitOverlay(doc, c)
     }
+    if (o.soundDesign) addSoundDesign(doc)
   })
 }
 

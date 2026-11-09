@@ -107,4 +107,5 @@ export const chart: MotionTemplate<Params> = {
       ctx.fillText(fmt(b.value * p, pr.unit), x0 + w - s * 0.04, cy)
     })
   },
+  sounds: (pr) => pr.bars.map((_, i) => ({ t: 0.35 + i * 0.18, role: 'tick' as const })),
 }

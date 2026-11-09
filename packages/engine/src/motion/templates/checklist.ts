@@ -99,4 +99,9 @@ export const checklist: MotionTemplate<Params> = {
       y += ih
     })
   },
+  sounds: (pr, dur) =>
+    revealTimes(pr.items.length, pr.cues, 0.4, Math.max(0.3, (dur - 0.9) / pr.items.length)).map((t) => ({
+      t,
+      role: 'tick',
+    })),
 }

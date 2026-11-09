@@ -153,4 +153,13 @@ export const question: MotionTemplate<Params> = {
       ctx.restore()
     })
   },
+  sounds: (pr) => {
+    const out: { t: number; role: 'pop' | 'confirm' }[] = pr.options.map((_, i) => ({
+      t: 0.45 + i * 0.25,
+      role: 'pop',
+    }))
+    if (pr.options.some((o) => o.percent !== undefined))
+      out.push({ t: 0.5 + pr.options.length * 0.25 + 1, role: 'confirm' })
+    return out
+  },
 }

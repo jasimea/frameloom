@@ -3,7 +3,20 @@ import type { AspectKey, Asset } from '@frameloom/schema'
 import { ASPECTS } from '@frameloom/schema'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { ImagePlus, Loader2, Mic, MicOff, Music, Plus, Shapes, Sparkles, Trash2, Wand2, X } from 'lucide-react'
+import {
+  AudioLines,
+  ImagePlus,
+  Loader2,
+  Mic,
+  MicOff,
+  Music,
+  Plus,
+  Shapes,
+  Sparkles,
+  Trash2,
+  Wand2,
+  X,
+} from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -61,6 +74,7 @@ function ScriptToVideo() {
   const [aspect, setAspect] = useState<AspectKey>(search.aspect ?? '9:16')
   const [kitId, setKitId] = useState('none')
   const [voice, setVoice] = useState(true)
+  const [sfx, setSfx] = useState(true)
   const [music, setMusic] = useState<Media | null>(null)
   const [picking, setPicking] = useState<null | { scene: number } | 'music'>(null)
   const [writing, setWriting] = useState(false)
@@ -113,6 +127,7 @@ function ScriptToVideo() {
         aspect,
         music: music ? (({ thumbnail: _t, ...a }) => a)(music) : null,
         brandAssets: brandAssets.map(({ thumbnail: _t, ...a }) => a),
+        soundDesign: sfx,
         brand: kit
           ? {
               kitId: kit.id,
@@ -355,6 +370,13 @@ function ScriptToVideo() {
                   Needs a voice provider (ELEVENLABS_API_KEY on the server).
                 </span>
               )}
+            </div>
+            <div className="flex items-center gap-2 text-sm">
+              <Switch id="sfx" checked={sfx} onCheckedChange={setSfx} />
+              <Label htmlFor="sfx" className="font-normal">
+                <AudioLines className="size-4" />
+                Sound effects
+              </Label>
             </div>
             <div className="flex items-center gap-2 text-sm">
               <Music className="size-4 text-muted-foreground" />

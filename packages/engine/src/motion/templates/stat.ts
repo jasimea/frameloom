@@ -1,6 +1,21 @@
 import { z } from 'zod'
 import { easeOutCubic } from '../../looks'
-import { card, cardIn, countUp, fitSize, font, glyphBadge, hex, iconRef, outro, short, step, text, wrap } from '../kit'
+import {
+  card,
+  cardIn,
+  countUp,
+  fitSize,
+  font,
+  glyphBadge,
+  hex,
+  iconRef,
+  outro,
+  parseFigure,
+  short,
+  step,
+  text,
+  wrap,
+} from '../kit'
 import type { MotionTemplate } from '../types'
 
 const Params = z.object({
@@ -57,4 +72,6 @@ export const stat: MotionTemplate<Params> = {
     const lines = wrap(ctx, pr.label, w - s * 0.12, 2)
     for (const [i, l] of lines.entries()) ctx.fillText(l, 0, y + s * 0.03 + i * s * 0.058)
   },
+  // The count lands.
+  sounds: (pr) => (parseFigure(pr.value) ? [{ t: 1.5, role: 'confirm' }] : []),
 }

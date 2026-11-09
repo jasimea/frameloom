@@ -110,4 +110,5 @@ export const progress: MotionTemplate<Params> = {
       ctx.fillText(pr.detail, x0, y)
     }
   },
+  sounds: () => [{ t: 1.7, role: 'confirm' }],
 }

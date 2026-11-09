@@ -1,4 +1,4 @@
-import { describeMotionCatalog, GRAPHIC_CHOICE_RULES, MOTION_TEMPLATE_IDS } from '@frameloom/engine'
+import { describeMotionCatalog, GRAPHIC_CHOICE_RULES, MOTION_TEMPLATE_IDS, SOUND_EFFECTS } from '@frameloom/engine'
 import {
   ANIM_IN,
   ANIM_LOOP,
@@ -204,6 +204,26 @@ export const addTransitionDef = toolDefinition({
   outputSchema: result,
 })
 
+export const soundDesignDef = toolDefinition({
+  name: 'sound_design',
+  description:
+    'Add sound effects that follow the picture (whooshes on moving transitions, pops as graphics arrive, ticks as list items appear, a confirm when a count or booking lands, a hit on a full-screen end card), placed under the voice. "remove" takes them out. Run it again after changing graphics or transitions.',
+  inputSchema: z.object({ action: z.enum(['add', 'remove']).default('add') }),
+  outputSchema: result,
+})
+
+const SFX_IDS = SOUND_EFFECTS.filter((s) => !s.variantOf).map((s) => s.id) as [string, ...string[]]
+export const addSoundEffectDef = toolDefinition({
+  name: 'add_sound_effect',
+  description: `Add one built-in sound effect at a moment (its hit or peak lands on start_sec). Sounds: ${SOUND_EFFECTS.filter(
+    (s) => !s.variantOf,
+  )
+    .map((s) => `${s.id} (${s.label.toLowerCase()})`)
+    .join(', ')}.`,
+  inputSchema: z.object({ sound: z.enum(SFX_IDS), start_sec: sec('When it lands') }),
+  outputSchema: result,
+})
+
 export const addStickerDef = toolDefinition({
   name: 'add_sticker',
   description:
@@ -368,6 +388,8 @@ export const editorToolDefs = [
   addEffectDef,
   addTransitionDef,
   addStickerDef,
+  soundDesignDef,
+  addSoundEffectDef,
   addMotionGraphicDef,
   editMotionGraphicDef,
   animateClipDef,
@@ -406,6 +428,7 @@ Rules:
 - After editing, reply in 1–3 short sentences saying what you changed and why (for example which part you kept as the hook). Do not list tool names.
 - Looks: filters set the colour grade, effects add texture/motion, transitions go at cuts, stickers and text animations add energy. Keep it tasteful unless asked otherwise.
 - For vertical versions of landscape footage: set_aspect_ratio then smart_reframe.
+- Sound: sound_design adds effects that follow the picture (run it again after changing graphics or transitions); add_sound_effect places one sound at a moment.
 - Motion graphics (add_motion_graphic) explain visually, for any topic: pick by the shape of the idea (a figure → stat, a process → steps, a comparison → compare, several points → icon-list, a key line → quote, numbers → chart, a question → question, a goal → progress, otherwise a composed card). Fill them with the script's own details. Use brand logos only for apps the user or the video names; never set colours unless asked.
 - To fix something you already added (wrong time, place or text), use update_clip or delete_clips on its id. Never add a second copy to correct the first.
 - If something can't be done with the tools, say so plainly and suggest the closest alternative.`

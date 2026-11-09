@@ -373,8 +373,34 @@ export class EditorController {
       },
     })
     if (plan.length)
-      this.edit('Match graphics to speech', (d) => cmd.placeSpeechGraphics(d, plan, { replace: opts.replace }))
+      this.edit('Match graphics to speech', (d) => {
+        const had = cmd.hasSoundDesign(d)
+        cmd.placeSpeechGraphics(d, plan, { replace: opts.replace })
+        // Sound design follows the new graphics.
+        if (had) cmd.addSoundDesign(d)
+      })
     return plan
+  }
+
+  /** Sounds that follow the picture (rebuilt each time, one undo step). Returns how many. */
+  addSoundDesign() {
+    return this.edit('Add sound design', (d) => cmd.addSoundDesign(d))
+  }
+
+  removeSoundDesign() {
+    this.edit('Remove sound design', (d) => cmd.removeSoundDesign(d))
+  }
+
+  /** One built-in sound at the playhead, on the "Sound effects" track (kept when sound design is rebuilt). */
+  addSoundEffect(id: string) {
+    const s = cmd.soundEffect(id)
+    if (!s) return null
+    const at = this.ui.getState().time
+    const clipId = this.edit(`Add ${s.label.toLowerCase()}`, (d) =>
+      cmd.placeSound(d, s, at, 10 ** ((s.levelDb ?? 0) / 20 - 0.3), 'Sound effects'),
+    )
+    this.select([clipId])
+    return clipId
   }
 
   /** Re-place one overlay that the layout check flagged (one undo step). */
@@ -840,7 +866,8 @@ export class EditorController {
         this.doc.tracks
           .filter((t) => t.kind === 'audio')
           .flatMap((t) => t.clips)
-          .flatMap((c) => (c.type === 'media' ? [c.assetId] : [])),
+          // Sound effects are never the music.
+          .flatMap((c) => (c.type === 'media' && !cmd.isSfxAsset(c.assetId) ? [c.assetId] : [])),
       ),
     ]
     if (!audio.length) return { error: 'Add a music track first.' as const }

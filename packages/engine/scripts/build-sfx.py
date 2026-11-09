@@ -1,0 +1,107 @@
+"""
+Render Frameloom's built-in sound effects from earshot's code-made bank (MIT, github.com/Leonxlnx/earshot).
+
+    python -m venv .venv && .venv/bin/pip install numpy scipy soundfile soxr && .venv/bin/pip install --no-deps <earshot>
+    .venv/bin/python packages/engine/scripts/build-sfx.py
+
+Writes apps/web/public/sfx/<id>.wav (16-bit, 48 kHz) and packages/engine/src/sfx.data.ts with each take's
+measured onset, peak and length, and the role timing from earshot's "launch" kit (where a sound sits against
+the moment it marks, how close a run may go, its level). Only takes that pass earshot's audit are kept.
+"""
+import json
+import sys
+from pathlib import Path
+
+import soundfile as sf
+from earshot.forge import bank
+
+ROOT = Path(__file__).resolve().parents[3]
+OUT = ROOT / "apps/web/public/sfx"
+DATA = ROOT / "packages/engine/src/sfx.data.ts"
+
+# role from the launch kit: (align, offset_ms, min_gap_ms, level_db) — earshot's measured medians.
+KIT = {k: v for k, v in json.load(open(Path(bank.__file__).parent / "kits/launch.json"))["roles"].items() if v}
+
+
+def role(name):
+    r = KIT[name]
+    return {"align": r["align"], "offsetMs": r.get("offset_ms") or 0, "gapMs": r.get("min_gap_ms"), "levelDb": r.get("level_db", 0)}
+
+
+# (id, label, group, earshot sound, seeds, role or None for library-only sounds)
+SOUNDS = [
+    ("tick", "Tick", "UI", "pro_hover_tick/ping", [1, 2, 3], "tick"),
+    ("tick-crisp", "Crisp tick", "UI", "pro_click/tink", [1], "tick.crisp"),
+    ("pop", "Pop", "UI", "ui_pop/soft", [1, 2], "pop"),
+    ("land", "Pop in", "UI", "pro_pop_in/round", [1, 2], "land"),
+    ("tap", "Light tap", "UI", "tap/finger", [1], "land.light"),
+    ("click", "Click", "UI", "fit/click/floss_lid", [1], "click"),
+    ("confirm", "Confirm", "UI", "notify/mid_tine", [1], "click.confirm"),
+    ("knock", "Wood knock", "UI", "knock/wood", [1], "tock"),
+    ("key", "Key press", "Typing", "typing_key/clicky", [1, 2], "key"),
+    ("key-space", "Space bar", "Typing", "fit/key.space/thock_space", [1], "key.space"),
+    ("typing", "Typing run", "Typing", "pro_typing_run/soft", [1], None),
+    ("whoosh", "Whoosh", "Transitions", "whoosh_fast/crisp", [1], "whoosh.short"),
+    ("whoosh-big", "Big whoosh", "Transitions", "whoosh_big/thump", [1], "whoosh.long"),
+    ("whip", "Whip", "Transitions", "whoosh_fast/whip", [1], "whoosh.short"),
+    ("swish", "Swish", "Transitions", "swish/bright", [1], "whoosh.short"),
+    ("swipe", "Swipe", "Transitions", "swipe/glide", [1], "whoosh.short"),
+    ("riser", "Riser", "Build-ups", "riser/dark", [1], "riser"),
+    ("swell", "Reverse swell", "Build-ups", "reverse_swell/dark", [1], "swell"),
+    ("shimmer", "Shimmer", "Build-ups", "pro_shimmer/m1", [1], None),
+    ("hit", "Hit", "Hits", "cut_hit/punch", [1], "hit"),
+    ("drop", "Drop", "Hits", "cut_hit/kick", [1], "drop"),
+    ("sub-drop", "Sub drop", "Hits", "pro_sub_drop/soft", [1], "drop"),
+    ("logo", "Logo sting", "Hits", "pro_logo_sting/swell_sting", [1, 2], None),
+    ("bell", "Bell", "Notes", "mallet/glock", [1], "bell"),
+    ("pluck", "Pluck", "Notes", "mallet/pluck", [1], "text"),
+    ("ding", "Notification", "Notes", "pro_notify/ding_2045", [1], None),
+    ("chime", "Chime run", "Notes", "mallet/flourish", [1], None),
+    ("shutter", "Camera shutter", "Foley", "shutter/dslr", [1], "snap"),
+    ("drip", "Water drop", "Foley", "drip/drop", [1], None),
+    ("zip", "Zip", "Foley", "pro_zip/down_warm", [1, 2], None),
+    ("glitch", "Glitch", "Foley", "glitch/burst", [1], None),
+]
+
+OUT.mkdir(parents=True, exist_ok=True)
+entries = []
+for sid, label, group, sound, seeds, rname in SOUNDS:
+    kept = 0
+    for seed in seeds:
+        y, meta = bank.render(sound, seed=seed, peak_db=-1.0, sr=48000)
+        if not meta["checks"]["ok"]:
+            print(f"skip {sound} seed {seed}: {meta['checks']['summary']}", file=sys.stderr)
+            continue
+        # Library sounds keep one clean take; role sounds keep two for variety in runs.
+        if kept >= (2 if rname in ("tick", "pop", "land", "key") else 1):
+            break
+        i = kept
+        kept += 1
+        name = sid if i == 0 else f"{sid}-{i + 1}"
+        sf.write(OUT / f"{name}.wav", y, 48000, subtype="PCM_16")
+        e = {
+            "id": name,
+            "label": label,
+            "group": group,
+            "source": sound,
+            "variantOf": sid if i else None,
+            "durationUs": round(meta["dur_s"] * 1e6),
+            "onsetUs": round(float(meta["onset_s"]) * 1e6),
+            "peakUs": round(float(meta["peak_s"]) * 1e6),
+            "channels": int(y.shape[1]) if y.ndim > 1 else 1,
+            "role": rname,
+        }
+        if rname:
+            e.update(role(rname))
+        entries.append(e)
+        print(f"{name:14} {sound:28} {meta['dur_s']:.2f}s onset {float(meta['onset_s'])*1000:.0f}ms peak {float(meta['peak_s'])*1000:.0f}ms")
+
+DATA.write_text(
+    "// Generated by scripts/build-sfx.py from earshot's sound bank (MIT, https://github.com/Leonxlnx/earshot). Do not edit.\n"
+    "// Timing per role from earshot's launch kit: where a sound sits against its cue (align + offsetMs),\n"
+    "// how close a run may go (gapMs) and its relative level (levelDb).\n"
+    "export const SFX_DATA = "
+    + json.dumps(entries, indent=1)
+    + " as const\n"
+)
+print(f"{len(entries)} sounds")

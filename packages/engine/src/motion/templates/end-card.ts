@@ -123,4 +123,6 @@ export const endCard: MotionTemplate<Params> = {
       ctx.restore()
     }
   },
+  // The button lands.
+  sounds: () => [{ t: 0.7, role: 'pop' }],
 }

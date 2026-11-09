@@ -119,4 +119,9 @@ export const steps: MotionTemplate<Params> = {
       ctx.restore()
     })
   },
+  sounds: (pr, dur) =>
+    revealTimes(pr.steps.length, pr.cues, 0.4, Math.max(0.35, (dur - 0.9) / pr.steps.length)).map((t) => ({
+      t,
+      role: 'tick',
+    })),
 }

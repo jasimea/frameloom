@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers'
+import { sfxOfAsset, sfxUrl } from '@frameloom/engine'
 import { createFileRoute } from '@tanstack/react-router'
 import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
@@ -45,6 +46,9 @@ export const Route = createFileRoute('/api/media/$assetId')({
       /** Stream an asset, honouring Range requests (needed for seeking). */
       GET: ({ request, params }) =>
         handle(async () => {
+          // Built-in sound effects are static files of the app (same for everyone, nothing uploaded).
+          const sfx = sfxOfAsset(params.assetId)
+          if (sfx) return Response.redirect(new URL(sfxUrl(sfx), request.url).toString(), 302)
           // Review links stream the media their project uses, without an account. So do cloud render
           // machines, for the media in the snapshot they were given.
           const search = new URL(request.url).searchParams

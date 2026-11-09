@@ -362,4 +362,5 @@ export const customCard: MotionTemplate<Params> = {
       ctx.restore()
     }
   },
+  sounds: (pr) => pr.blocks.slice(0, 4).map((_, i) => ({ t: 0.2 + i * 0.14, role: 'pop' as const })),
 }

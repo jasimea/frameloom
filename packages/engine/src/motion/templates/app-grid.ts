@@ -140,4 +140,9 @@ export const appGrid: MotionTemplate<Params> = {
       }
     })
   },
+  sounds: (pr, dur) =>
+    revealTimes(pr.apps.length, pr.cues, 0.15, Math.min(0.14, (dur * 0.45) / Math.max(1, pr.apps.length))).map((t) => ({
+      t,
+      role: 'tick' as const,
+    })),
 }

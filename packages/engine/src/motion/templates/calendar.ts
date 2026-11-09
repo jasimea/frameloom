@@ -174,4 +174,6 @@ export const calendar: MotionTemplate<Params> = {
       ctx.restore()
     }
   },
+  // The booking lands.
+  sounds: (_pr, dur) => [{ t: Math.min(1.0, dur * 0.3) + 0.45, role: 'confirm' }],
 }

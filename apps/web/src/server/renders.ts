@@ -1,5 +1,5 @@
 import { env, waitUntil } from 'cloudflare:workers'
-import { motionAssetIds } from '@frameloom/engine'
+import { isSfxAsset, motionAssetIds } from '@frameloom/engine'
 import { parseProject } from '@frameloom/schema'
 import { createServerFn } from '@tanstack/react-start'
 import { and, desc, eq, inArray } from 'drizzle-orm'
@@ -81,7 +81,8 @@ export const startCloudRender = createServerFn({ method: 'POST' })
     for (const t of doc.tracks)
       for (const c of t.clips) {
         end = Math.max(end, c.start + c.duration)
-        if (c.type === 'media') used.add(c.assetId)
+        // Built-in sound effects are files of the app, not uploads.
+        if (c.type === 'media' && !isSfxAsset(c.assetId)) used.add(c.assetId)
         // Uploaded logos inside motion graphics are drawn too.
         else if (c.type === 'motion') for (const id of motionAssetIds(c)) used.add(id)
       }

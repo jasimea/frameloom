@@ -46,6 +46,9 @@ export interface MotionEnv {
   image: (assetId: string) => FrameImage | null
 }
 
+/** What a moment of a graphic sounds like (see sound-design.ts for the sounds and their timing). */
+export type SfxRole = 'tick' | 'pop' | 'land' | 'confirm' | 'ding' | 'bell' | 'knock' | 'key' | 'hit'
+
 export interface MotionTemplate<P = Record<string, unknown>> {
   id: string
   label: string
@@ -70,4 +73,9 @@ export interface MotionTemplate<P = Record<string, unknown>> {
   /** Untransformed size in project pixels (ignored for 'full'). */
   size: (p: Project, params: P) => { w: number; h: number }
   draw: (env: MotionEnv, params: P) => void
+  /**
+   * Its beats for sound design, in seconds from its start, on the same timing as draw(): items
+   * landing, a count finishing, a booking confirmed. Leave out for none beyond its arrival.
+   */
+  sounds?: (params: P, dur: number) => { t: number; role: SfxRole }[]
 }

@@ -4,6 +4,7 @@ import {
   describeMotionCatalog,
   figuresGrounded,
   GRAPHIC_CHOICE_RULES,
+  isSfxAsset,
   keepNamedLogos,
   motionTemplate,
   type PlannedGraphic,
@@ -503,7 +504,8 @@ export const createProjectFromDoc = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { userId, workspaceId } = await requireEditor()
     const doc = parseProject(data.doc)
-    const ids = Object.keys(doc.assets)
+    // Built-in sound effects are files of the app, not workspace media.
+    const ids = Object.keys(doc.assets).filter((id) => !isSfxAsset(id))
     if (ids.length) {
       const own = await createDb(env.DB)
         .select({ id: schema.asset.id })

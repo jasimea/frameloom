@@ -112,4 +112,9 @@ export const iconList: MotionTemplate<Params> = {
       ctx.restore()
     })
   },
+  sounds: (pr, dur) =>
+    revealTimes(pr.items.length, pr.cues, 0.4, Math.max(0.35, (dur - 0.9) / pr.items.length)).map((t) => ({
+      t: t - 0.1,
+      role: 'pop',
+    })),
 }

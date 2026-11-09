@@ -1,4 +1,4 @@
-import { formatTime } from '@frameloom/engine'
+import { formatTime, isSfxAsset } from '@frameloom/engine'
 import { AlertTriangle, AudioLines, Layers, Library, Loader2, Music, Plus, Upload, Volume1 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -7,6 +7,7 @@ import { Progress } from '@/components/ui/progress'
 import { LibraryPicker } from '@/features/media/library-picker'
 import { cn } from '@/lib/utils'
 import { useDoc, useEditor, useUI } from '../context'
+import { SoundEffects } from './sound-effects'
 
 export function MediaPanel({ kind }: { kind: 'visual' | 'audio' }) {
   const ed = useEditor()
@@ -17,7 +18,10 @@ export function MediaPanel({ kind }: { kind: 'visual' | 'audio' }) {
   const [drag, setDrag] = useState(false)
   const [picking, setPicking] = useState(false)
 
-  const assets = Object.values(doc.assets).filter((a) => (kind === 'audio' ? a.kind === 'audio' : a.kind !== 'audio'))
+  // Built-in sound effects are listed in their own section, not as project files.
+  const assets = Object.values(doc.assets).filter(
+    (a) => !isSfxAsset(a.id) && (kind === 'audio' ? a.kind === 'audio' : a.kind !== 'audio'),
+  )
   const failed = Object.values(uploads).filter((u) => u.status === 'error')
   const pending = Object.values(uploads).filter((u) => u.status === 'probing')
   const used = new Set(doc.tracks.flatMap((t) => t.clips.map((c) => (c.type === 'media' ? c.assetId : ''))))
@@ -184,6 +188,7 @@ export function MediaPanel({ kind }: { kind: 'visual' | 'audio' }) {
           )
         })}
       </div>
+      {kind === 'audio' && <SoundEffects />}
       {kind === 'audio' && <MusicTools />}
     </section>
   )
@@ -194,7 +199,9 @@ function MusicTools() {
   const ed = useEditor()
   const { doc } = useDoc()
   const [busy, setBusy] = useState<null | 'beats' | 'duck'>(null)
-  const hasMusic = doc.tracks.some((t) => t.kind === 'audio' && t.clips.length > 0)
+  const hasMusic = doc.tracks.some(
+    (t) => t.kind === 'audio' && t.clips.some((c) => c.type === 'media' && !isSfxAsset(c.assetId)),
+  )
   const ducked = doc.tracks.some(
     (t) => t.kind === 'audio' && t.clips.some((c) => c.type === 'media' && c.volumeEnvelope.length),
   )

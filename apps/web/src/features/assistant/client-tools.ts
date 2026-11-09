@@ -1,6 +1,7 @@
 import {
   addEffect,
   addMotion,
+  addSoundDesign,
   addSticker,
   addText,
   clipEnd,
@@ -15,9 +16,11 @@ import {
   moveClip,
   overlayCuts,
   parseMotionParams,
+  placeSound,
   projectDuration,
   pruneTracks,
   removeEffect,
+  removeSoundDesign,
   SHAPE_STICKERS,
   setAnimation,
   setAspect,
@@ -28,6 +31,7 @@ import {
   setSpeed,
   setTransition,
   setTransitionAll,
+  soundEffect,
   splitAt,
   timelineWords,
   trimEnd,
@@ -44,6 +48,7 @@ import {
   addEffectDef,
   addFadeDef,
   addMotionGraphicDef,
+  addSoundEffectDef,
   addStickerDef,
   addTextDef,
   addTransitionDef,
@@ -66,6 +71,7 @@ import {
   setSpeedDef,
   setVolumeDef,
   smartReframeDef,
+  soundDesignDef,
   splitAtDef,
   styleCaptionsDef,
   trimToDurationDef,
@@ -441,6 +447,28 @@ export function createEditorTools(ed: EditorController, settle: () => Promise<vo
         )
         const what = on === 'graphics' ? 'graphic cut' : 'cut'
         return ok(kind ? `Added ${kind} at ${plural(n, what)}` : `Removed transitions from ${plural(n, what)}`)
+      }),
+    ),
+    soundDesignDef.client(
+      after(({ action = 'add' }) => {
+        if (action === 'remove') {
+          apply('Remove sound design', (d) => removeSoundDesign(d as Project))
+          return ok('Removed the sound design')
+        }
+        const n = apply('Add sound design', (d) => addSoundDesign(d as Project))
+        return n
+          ? ok(`Added ${plural(n, 'sound')} that follow the picture`)
+          : fail('Nothing to put a sound on: add graphics, or transitions between clips, first')
+      }),
+    ),
+    addSoundEffectDef.client(
+      after(({ sound, start_sec }) => {
+        const fx = soundEffect(sound)
+        if (!fx) return fail(`Unknown sound ${sound}`)
+        const id = apply(`Add ${fx.label.toLowerCase()}`, (d) =>
+          placeSound(d as Project, fx, US(start_sec), 10 ** ((fx.levelDb ?? 0) / 20 - 0.3), 'Sound effects'),
+        )
+        return ok(`Added a ${fx.label.toLowerCase()} at ${start_sec}s`, id)
       }),
     ),
     addStickerDef.client(

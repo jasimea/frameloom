@@ -203,4 +203,15 @@ export const chat: MotionTemplate<Params> = {
     }
     ctx.restore()
   },
+  // Each bubble lands (when it is spoken, if the narration says it).
+  sounds: (pr, dur) => {
+    const n = pr.messages.length
+    const start = 0.5
+    const per = Math.max(0.6, (dur - start - 0.6) / n)
+    const spoken = pr.cues ? revealTimes(n, pr.cues, start, per) : null
+    return pr.messages.map((m, i) => {
+      const dotsFor = m.from === 'them' ? Math.min(0.55, per * 0.45) : 0.15
+      return { t: spoken ? spoken[i]! : start + i * per + dotsFor, role: 'pop' as const }
+    })
+  },
 }

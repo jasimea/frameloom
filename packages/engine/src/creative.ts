@@ -481,7 +481,8 @@ export function duckMusic(p: Project, voice: { start: number; end: number }[], l
   for (const t of p.tracks) {
     if (t.kind !== 'audio') continue
     for (const c of t.clips) {
-      if (c.type !== 'media' || p.transcripts[c.assetId]) continue
+      // Music only: not speech, and not sound effects (they are already placed under the voice).
+      if (c.type !== 'media' || p.transcripts[c.assetId] || c.assetId.startsWith('sfx_')) continue
       c.volumeEnvelope = duckEnvelope(c.start, c.duration, voice, level)
       if (c.volumeEnvelope.length) n++
     }

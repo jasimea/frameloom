@@ -148,4 +148,8 @@ export const notification: MotionTemplate<Params> = {
     }
     ctx.restore()
   },
+  sounds: (pr, dur) =>
+    revealTimes(pr.notifications.length, pr.cues, 0.5, Math.max(0.45, (dur - 0.8) / pr.notifications.length)).map(
+      (t) => ({ t, role: 'ding' as const }),
+    ),
 }

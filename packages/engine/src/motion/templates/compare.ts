@@ -133,4 +133,12 @@ export const compare: MotionTemplate<Params> = {
       })
     }
   },
+  sounds: (pr) => {
+    const rows = Math.max(pr.leftItems.length, pr.rightItems.length)
+    const right = 0.35 + 0.35 * (rows + 1)
+    return [
+      ...pr.leftItems.map((_, i) => ({ t: 0.35 + 0.3 + i * 0.35, role: 'knock' as const })),
+      ...pr.rightItems.map((_, i) => ({ t: right + 0.3 + i * 0.35, role: 'tick' as const })),
+    ]
+  },
 }
