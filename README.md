@@ -4,7 +4,27 @@ AI-first video editor for the browser. Edit video by talking to it.
 
 - **Stack**: TanStack Start (Vite, React 19) · Tailwind v4 + shadcn/ui · Better Auth · Drizzle + Cloudflare D1 · R2 · TanStack AI + OpenRouter
 - **Plan**: [`PLAN.md`](./PLAN.md) — architecture and phased roadmap
-- **Designs**: Frameloom UI canvas (54 screens, dark/light, desktop/mobile)
+- **Docs**: [`docs/RUNBOOK.md`](docs/RUNBOOK.md) (deploy and operations) · [`docs/LAUNCH-CHECKLIST.md`](docs/LAUNCH-CHECKLIST.md)
+
+![The Frameloom editor: media and text tools on the left, preview and timeline in the middle, the AI assistant on the right](docs/screenshots/editor.png)
+
+| Home | Motion graphics |
+|---|---|
+| ![Home screen with the prompt box and quick tools](docs/screenshots/home.png) | ![Graphics gallery open beside the preview](docs/screenshots/graphics-gallery.png) |
+
+## Features
+
+- **Editor**: import, multi-track timeline, playback and export, all in the browser (decode and encode with Mediabunny)
+- **Captions**: transcripts, caption styling and editing the video by editing its text
+- **AI assistant**: chat that edits the timeline through the same commands as the UI, with undo and redo
+- **AI tools**: script to video, voiceover and dubbing (ElevenLabs), a vision check of exported frames
+- **Creative tools**: filters, effects, transitions, keyframes, stickers, audio ducking, beat sync, smart reframe
+- **On-device vision**: background removal and face tracking with MediaPipe
+- **Motion graphics**: deterministic Canvas2D templates the AI fills in and people edit in a panel
+- **Cloud render**: server-side export in Cloudflare Containers for long or 4K videos
+- **Workspaces**: projects, asset library, sharing, guest comments, teams and invites
+- **Accounts**: sign-in with two-step verification, plans and billing (Stripe), usage metering
+- **Runs on any OpenAI-compatible model**: OpenRouter by default, or a local server through `AI_BASE_URL`
 
 ## Status
 

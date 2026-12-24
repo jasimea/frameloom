@@ -13,7 +13,8 @@ import { defineConfig, type Plugin } from 'vite'
  * CSP allows it) and keep it out of the build.
  */
 function ortVersion() {
-  const transformers = createRequire(import.meta.url).resolve('@huggingface/transformers')
+  // Windows resolves with backslashes; normalise so the slice below finds the package root.
+  const transformers = createRequire(import.meta.url).resolve('@huggingface/transformers').replaceAll('\\', '/')
   const root = transformers.slice(0, transformers.lastIndexOf('/@huggingface/transformers/'))
   return (JSON.parse(readFileSync(join(root, 'onnxruntime-web/package.json'), 'utf8')) as { version: string }).version
 }

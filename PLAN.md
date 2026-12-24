@@ -2,7 +2,7 @@
 
 AI-first, browser-based video editor. Web only, mobile friendly. Built on Vite + TanStack Start, deployed to Cloudflare, AI through OpenRouter (TanStack AI).
 
-Design source of truth: **Frameloom UI canvas** — https://claude.ai/artifact/DKmfw2nkwKFCd4U5U3QBFh (54 screens, dark + light, desktop + mobile, shadcn/ui).
+Design source of truth: **Frameloom UI canvas** (54 screens, dark + light, desktop + mobile, shadcn/ui).
 
 ---
 
