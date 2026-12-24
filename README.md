@@ -30,7 +30,7 @@ AI-first video editor for the browser. Edit video by talking to it.
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0 | Foundations: monorepo, design system, auth, workspaces, app shell, CI | ✅ Done |
+| 0 | Foundations: monorepo, design system, auth, workspaces, app shell | ✅ Done |
 | 1 | Editor core: import, timeline, playback, export | ✅ Done |
 | 2 | Captions and transcript editing | ✅ Done |
 | 3 | AI assistant | ✅ Done |
@@ -108,3 +108,7 @@ and fits the frame in each aspect.
 
 Brand logos come from [Simple Icons](https://simpleicons.org) (CC0). They remain trademarks of their
 owners; using them in a video is the user's responsibility (see the launch checklist).
+
+## License
+
+[MIT](LICENSE). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

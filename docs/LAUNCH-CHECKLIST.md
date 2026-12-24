@@ -35,7 +35,7 @@
 - ✅ Error reporting to Workers Logs; Sentry when `SENTRY_DSN` is set
 - ✅ Daily maintenance cron (trash, expired sessions, invites, links, old notifications)
 - ✅ Runbook: deploy, secrets, limits, incidents, restore (`docs/RUNBOOK.md`)
-- 🟡 Backups: add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repo secrets to turn on `backup.yml`
+- 🟡 Backups: schedule a regular D1 export to the `frameloom-backups` bucket (RUNBOOK, scheduled jobs); nothing in this repository runs it for you
 - 🟡 First deploy: D1 id, R2 buckets, `APP_URL`, secrets (RUNBOOK §1)
 - 🟡 Keys: AI provider, ElevenLabs, Google sign-in, Resend (needed for email confirmation and password reset), Stripe (live prices and webhook), Sentry
 - 🟡 Domain and DNS for `APP_URL`

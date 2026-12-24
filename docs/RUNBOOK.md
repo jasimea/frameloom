@@ -50,7 +50,7 @@ wrangler r2 bucket lifecycle add frameloom-media abort-uploads --abort-multipart
 |---|---|---|---|
 | Maintenance (Cron Trigger `17 3 * * *`) | daily, 03:17 UTC | deletes projects in the trash for 30+ days (and their files), expired sessions, sign-in tokens, invites, review links expired 30+ days, read notifications older than 90 days | Workers Logs: `"job":"maintenance"` |
 | Cloud render sweep (same cron, and on every Activity refresh) | daily + on read | fails renders whose machine went quiet for 5 min (15 min if still queued) and stops the container; deletes finished render files after 7 days | Workers Logs: `"job":"maintenance"` (`staleRenders`, `expiredRenders`) |
-| D1 backup (GitHub Action `backup.yml`) | daily, 02:41 UTC | exports D1 to `frameloom-backups/d1/frameloom-YYYY-MM-DD.sql.gz` | Actions tab; needs `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` repo secrets |
+| D1 backup (manual, or your own scheduler) | when you run it | `wrangler d1 export frameloom --remote --output frameloom-YYYY-MM-DD.sql`, gzip, then upload to `frameloom-backups/d1/` | not automated in this repository |
 | D1 Time Travel | always | point-in-time restore for the last 30 days | `wrangler d1 time-travel info frameloom` |
 
 Run maintenance by hand: trigger the cron from the Cloudflare dashboard (Worker → Settings → Triggers). On a local test server (`ALLOW_AI_MOCK=1`), `POST /api/dev/maintenance` runs it.
@@ -112,7 +112,7 @@ Media in R2 is not versioned. A deleted project's files are gone once the 30-day
 
 ## 6. Checks before each release
 
-`pnpm lint && pnpm typecheck && pnpm test && pnpm e2e && pnpm --filter web perf`. CI runs all of these on every push to `main`.
+`pnpm lint && pnpm typecheck && pnpm test && pnpm e2e && pnpm --filter web perf`.
 
 ## 7. Cloud render
 

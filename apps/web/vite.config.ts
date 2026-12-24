@@ -14,7 +14,9 @@ import { defineConfig, type Plugin } from 'vite'
  */
 function ortVersion() {
   // Windows resolves with backslashes; normalise so the slice below finds the package root.
-  const transformers = createRequire(import.meta.url).resolve('@huggingface/transformers').replaceAll('\\', '/')
+  const transformers = createRequire(import.meta.url)
+    .resolve('@huggingface/transformers')
+    .replaceAll('\\', '/')
   const root = transformers.slice(0, transformers.lastIndexOf('/@huggingface/transformers/'))
   return (JSON.parse(readFileSync(join(root, 'onnxruntime-web/package.json'), 'utf8')) as { version: string }).version
 }
